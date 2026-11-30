@@ -160,11 +160,11 @@ public:
     // made? (If the game ever changes how checkpoints load, this notices and
     // Predict stops instead of making a broken macro.)
     bool landedOn(Slot const& s) const {
-        auto near = [](float a, float b) { return std::fabs(a - b) < 3.f; };
-        if (pl->m_player1 && !(near(pl->m_player1->getPositionX(), s.x1) && near(pl->m_player1->getPositionY(), s.y1)))
+        auto closeTo = [](float a, float b) { return std::fabs(a - b) < 3.f; };
+        if (pl->m_player1 && !(closeTo(pl->m_player1->getPositionX(), s.x1) && closeTo(pl->m_player1->getPositionY(), s.y1)))
             return false;
         if (nPlayers > 1 && pl->m_player2 &&
-            !(near(pl->m_player2->getPositionX(), s.x2) && near(pl->m_player2->getPositionY(), s.y2)))
+            !(closeTo(pl->m_player2->getPositionX(), s.x2) && closeTo(pl->m_player2->getPositionY(), s.y2)))
             return false;
         return true;
     }
