@@ -16,11 +16,12 @@
 using namespace geode::prelude;
 
 class $modify(SKPlayLayer, PlayLayer) {
-    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
+    // (2.209 removed the old "useReplay" argument)
+    bool init(GJGameLevel* level, bool dontCreateObjects) {
         stats::onLevelEnter();
         visuals::onLevelEnter();
         hacks::g_inInit = true;
-        bool ok = PlayLayer::init(level, useReplay, dontCreateObjects);
+        bool ok = PlayLayer::init(level, dontCreateObjects);
         hacks::g_inInit = false;
         return ok;
     }

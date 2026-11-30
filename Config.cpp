@@ -1,4 +1,5 @@
 #include "Config.hpp"
+#include "Paths.hpp"
 #include "Util.hpp"
 
 #include <Geode/Geode.hpp>
@@ -144,7 +145,7 @@ struct Reader {
 };
 
 std::filesystem::path configPath() {
-    return Mod::get()->getSaveDir() / "config.txt";
+    return paths::save() / "config.txt";
 }
 
 std::string serialize() {
@@ -211,7 +212,7 @@ void sanitize(MenuConfig& c) {
 // Bring its settings and saved macros over the first time the new one starts.
 static void migrateOldSave() {
     std::error_code ec;
-    auto now = Mod::get()->getSaveDir();
+    auto now = paths::save();
     auto old = now.parent_path() / "sketchbook.sketchbook-menu";
     if (std::filesystem::exists(now / "config.txt", ec) || !std::filesystem::exists(old, ec)) return;
     std::filesystem::create_directories(now, ec);

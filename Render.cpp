@@ -1,4 +1,5 @@
 #include "Render.hpp"
+#include "Paths.hpp"
 #include "AudioCap.hpp"
 #include "Bot.hpp"
 #include "Builtin.hpp"
@@ -208,11 +209,11 @@ std::string qualityArgs(int enc) {
 //  Setup report
 // ---------------------------------------------------------------------------
 
-std::string saveDirStr() { return util::pathStr(Mod::get()->getSaveDir()); }
+std::string saveDirStr() { return util::pathStr(paths::save()); }
 
 std::string outputDir() {
     if (cfg().renderDir[0]) return std::string(cfg().renderDir);
-    return util::pathStr(Mod::get()->getSaveDir() / "renders");
+    return util::pathStr(paths::save() / "renders");
 }
 
 std::string findFfmpeg() {
@@ -226,12 +227,12 @@ std::string findFfmpeg() {
             if (isFile(p / "bin" / "ffmpeg.exe")) return util::pathStr(p / "bin" / "ffmpeg.exe");
         }
     }
-    auto save = Mod::get()->getSaveDir();
+    auto save = paths::save();
     std::filesystem::path const candidates[] = {
         save / "ffmpeg.exe",
         save / "ffmpeg" / "bin" / "ffmpeg.exe",
         save / "ffmpeg" / "ffmpeg.exe",
-        dirs::getGameDir() / "ffmpeg.exe",
+        paths::game() / "ffmpeg.exe",
     };
     for (auto const& p : candidates)
         if (isFile(p)) return util::pathStr(p);
@@ -316,12 +317,12 @@ std::string songPath(PlayLayer* pl) {
     if (name.empty()) return {};
     auto p = util::u8path(name);
     if (isFile(p)) return util::pathStr(p);
-    auto a = dirs::getGameDir() / "Resources" / p;
+    auto a = paths::game() / "Resources" / p;
     if (isFile(a)) return util::pathStr(a);
     std::string wp = CCFileUtils::sharedFileUtils()->getWritablePath().c_str();
     auto b = util::u8path(wp) / p;
     if (isFile(b)) return util::pathStr(b);
-    auto c = dirs::getSaveDir() / p;
+    auto c = paths::gdSave() / p;
     if (isFile(c)) return util::pathStr(c);
     return {};
 }
@@ -815,7 +816,7 @@ bool screenshot(std::string& savedPath) {
 
     auto bytes = png::encodeRgb(buf.data(), w, h, true);
     std::error_code ec;
-    auto dir = Mod::get()->getSaveDir() / "screenshots";
+    auto dir = paths::save() / "screenshots";
     std::filesystem::create_directories(dir, ec);
     std::string name = "menu";
     if (auto pl = GameManager::sharedState()->m_playLayer; pl && pl->m_level) name = pl->m_level->m_levelName.c_str();

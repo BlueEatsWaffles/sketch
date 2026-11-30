@@ -13,7 +13,7 @@ jobs:
       matrix:
         config:
           - name: Windows
-            os: windows-2022
+            os: windows-latest
 
     name: ${{ matrix.config.name }}
     runs-on: ${{ matrix.config.os }}
@@ -24,7 +24,7 @@ jobs:
       - name: Build the mod
         uses: geode-sdk/build-geode-mod@main
         with:
-          sdk: v5.11.2
+          sdk: v6.1.0
           combine: true
 
   package:

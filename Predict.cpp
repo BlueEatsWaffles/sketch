@@ -27,7 +27,13 @@ struct Slot {
     CheckpointObject* cp = nullptr;
     double extraDelta = 0.0;
     uint64_t seed = 0;
+    // where the players were, to check that going back really worked
+    float x1 = 0.f, y1 = 0.f, x2 = 0.f, y2 = 0.f;
 };
+
+// Shown when the game won't let Predict go back to its checkpoints.
+constexpr char const* kBrokenMsg =
+    "Predict couldn't go back to a checkpoint in this version of the game, so it stopped.";
 
 // ---------------------------------------------------------------------------
 //  Geometry Dash as the planner's "game"
@@ -49,16 +55,31 @@ public:
     int attempts = 0;    // keeps the attempt counter from going up on every try
     uint64_t startSeed = 0;
     bool haveStartSeed = false;
+    bool broken = false;                     // going back to a checkpoint didn't work
+    CheckpointObject* lastLoaded = nullptr;  // the checkpoint the game last loaded
 
     int players() override { return nPlayers; }
     int whoDied() override { return who; }
 
     int snapshot() override {
         if (!pl) return -1;
+        auto dict = pl->m_checkpointsDict;
+        unsigned before = dict ? dict->count() : 0u;
         CheckpointObject* cp = pl->createCheckpoint();
         if (!cp) return -1;
         cp->retain();
+        // 2.209 also keeps checkpoints in a list (for platformer saves). Ours
+        // are private, so take them back out or thousands of them pile up.
+        if (dict && dict->count() > before) forget(dict, cp);
         Slot s{cp, pl->m_extraDelta, pl->m_randomSeed};
+        if (pl->m_player1) {
+            s.x1 = pl->m_player1->getPositionX();
+            s.y1 = pl->m_player1->getPositionY();
+        }
+        if (pl->m_player2) {
+            s.x2 = pl->m_player2->getPositionX();
+            s.y2 = pl->m_player2->getPositionY();
+        }
         for (size_t i = 0; i < slots.size(); i++) {
             if (!slots[i].cp) {
                 slots[i] = s;
@@ -73,8 +94,24 @@ public:
     // it becomes the only checkpoint and the level resets to it. (Loading it
     // directly skips the reset, and things like portals and orbs can end up
     // in the wrong state.) No checkpoint = back to the start.
+    // Removes every key that points at `cp` from one of the game's checkpoint lists.
+    static void forget(CCDictionary* dict, CheckpointObject* cp) {
+        CCArray* keys = dict->allKeysForObject(cp);
+        if (!keys) return;
+        std::vector<std::string> names;
+        std::vector<intptr_t> ids;
+        for (unsigned i = 0; i < keys->count(); i++) {
+            CCObject* k = keys->objectAtIndex(i);
+            if (auto str = geode::cast::typeinfo_cast<CCString*>(k)) names.emplace_back(str->getCString());
+            else if (auto num = geode::cast::typeinfo_cast<CCInteger*>(k)) ids.push_back(num->getValue());
+        }
+        for (auto const& n : names) dict->removeObjectForKey(n);
+        for (intptr_t id : ids) dict->removeObjectForKey(id);
+    }
+
     void loadCheckpoint(CheckpointObject* cp) {
         auto arr = pl->m_checkpointArray;
+        if (cp) lastLoaded = cp;
         g_restoring = true;
         if (arr) {
             arr->removeAllObjects();
@@ -112,22 +149,43 @@ public:
         loadCheckpoint(s.cp);
         settle(s.extraDelta, s.seed);
         releaseLater();
+        if (!landedOn(s)) {
+            broken = true;
+            return false;
+        }
         return true;
     }
 
-    // The game keeps a pointer to the checkpoint it last loaded, so that one is
-    // only let go of once the game has moved on to another one.
+    // Did going back put the players where they were when the checkpoint was
+    // made? (If the game ever changes how checkpoints load, this notices and
+    // Predict stops instead of making a broken macro.)
+    bool landedOn(Slot const& s) const {
+        auto near = [](float a, float b) { return std::fabs(a - b) < 3.f; };
+        if (pl->m_player1 && !(near(pl->m_player1->getPositionX(), s.x1) && near(pl->m_player1->getPositionY(), s.y1)))
+            return false;
+        if (nPlayers > 1 && pl->m_player2 &&
+            !(near(pl->m_player2->getPositionX(), s.x2) && near(pl->m_player2->getPositionY(), s.y2)))
+            return false;
+        return true;
+    }
+
+    // The game may still look at the checkpoint it last loaded, so that one is
+    // only let go of once it has moved on to another one.
     std::vector<CheckpointObject*> later;
+
+    bool stillUsed(CheckpointObject* cp) const {
+        return pl && (cp == lastLoaded || pl->m_lastSavedCheckpoint == cp);
+    }
 
     void release(CheckpointObject* cp) {
         if (!cp) return;
-        if (pl && pl->m_currentCheckpoint == cp) later.push_back(cp);
+        if (stillUsed(cp)) later.push_back(cp);
         else cp->release();
     }
 
     void releaseLater() {
         for (size_t i = 0; i < later.size();) {
-            if (!pl || pl->m_currentCheckpoint != later[i]) {
+            if (!stillUsed(later[i])) {
                 later[i]->release();
                 later[i] = later.back();
                 later.pop_back();
@@ -146,7 +204,12 @@ public:
     }
 
     void dropAll() {
-        if (pl) pl->m_currentCheckpoint = nullptr;  // the game doesn't need ours any more
+        // the game doesn't need ours any more
+        for (auto const& s : slots)
+            if (pl && s.cp && pl->m_lastSavedCheckpoint == s.cp) pl->m_lastSavedCheckpoint = nullptr;
+        for (auto cp : later)
+            if (pl && pl->m_lastSavedCheckpoint == cp) pl->m_lastSavedCheckpoint = nullptr;
+        lastLoaded = nullptr;
         for (auto& s : slots)
             if (s.cp) s.cp->release();
         slots.clear();
@@ -295,7 +358,6 @@ void finish(bool restartLevel) {
     g.finishedAfter = std::chrono::duration<double>(std::chrono::steady_clock::now() - g.started).count();
     g.sim.setRecording(false);
     g.sim.update = nullptr;
-    g.sim.dropAll();
     if (wasActive && g.pl) {
         if (g.pl->m_checkpointArray) g.pl->m_checkpointArray->removeAllObjects();
         putBackStats();
@@ -307,6 +369,8 @@ void finish(bool restartLevel) {
             g.pl->resetLevelFromStart();
         }
     }
+    // only now let go of our checkpoints (the game is done looking at them)
+    g.sim.dropAll();
 }
 
 }  // namespace
@@ -353,6 +417,8 @@ bool start(PlayLayer* pl) {
     if (pl->m_checkpointArray) pl->m_checkpointArray->removeAllObjects();  // your own practice checkpoints
 
     g.sim.pl = pl;
+    g.sim.broken = false;
+    g.sim.lastLoaded = nullptr;
     g.sim.level = levelOf(pl);
     g.sim.attempts = pl->m_attempts;
     g.sim.nPlayers = (pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode) ? 2 : 1;
@@ -399,7 +465,7 @@ void frame(PlayLayer* pl, float realDt, std::function<void(float)> const& update
         g.planner.start(&g.sim, g.settings);
         g.sim.update = nullptr;
         if (g.planner.phase() == predict::Phase::Failed) {
-            overlay::toast(g.planner.message(), overlay::Bad);
+            overlay::toast(message(), overlay::Bad);
             finish(true);
             return;
         }
@@ -435,7 +501,7 @@ void frame(PlayLayer* pl, float realDt, std::function<void(float)> const& update
             overlay::toast("The level needs no clicks at all!", overlay::Good);
         }
     } else if (ph == predict::Phase::Failed) {
-        std::string msg = g.planner.message();
+        std::string msg = message();
         finish(true);
         overlay::toast(msg, overlay::Bad);
     }
@@ -461,7 +527,11 @@ predict::Phase phase() {
     return g.active ? g.planner.phase() : (g.hasResult ? predict::Phase::Done : g.planner.phase());
 }
 predict::Stats stats() { return g.planner.stats(); }
-std::string message() { return g.waiting ? std::string("Getting ready...") : g.planner.message(); }
+std::string message() {
+    if (g.waiting) return "Getting ready...";
+    if (g.sim.broken) return kBrokenMsg;
+    return g.planner.message();
+}
 
 double elapsed() {
     if (g.active) return std::chrono::duration<double>(std::chrono::steady_clock::now() - g.started).count();

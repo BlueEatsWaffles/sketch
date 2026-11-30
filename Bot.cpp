@@ -1,4 +1,5 @@
 #include "Bot.hpp"
+#include "Paths.hpp"
 #include "Config.hpp"
 #include "Hacks.hpp"
 #include "Overlay.hpp"
@@ -230,7 +231,7 @@ bool blocksUser() { return g_state == State::Play && cfg().blockInputOnPlay; }
 // ---------------------------------------------------------------------------
 
 std::filesystem::path folder() {
-    auto p = Mod::get()->getSaveDir() / "macros";
+    auto p = paths::save() / "macros";
     std::error_code ec;
     std::filesystem::create_directories(p, ec);
     return p;

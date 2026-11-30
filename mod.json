@@ -1,11 +1,11 @@
 {
-	"geode": "5.11.2",
+	"geode": "6.1.0",
 	"gd": {
-		"win": "2.2081"
+		"win": "2.2091"
 	},
 	"id": "blueeatswaffles.sketch",
 	"name": "sketch",
-	"version": "v1.2.3",
+	"version": "v1.2.4",
 	"developer": "BlueEatsWaffles",
 	"description": "A hand-drawn notebook mod menu: Predict bot, macro & replay bot, speedhack, video renderer, hitboxes, hit borders, 29 themes and more.",
 	"settings": {

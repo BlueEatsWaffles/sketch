@@ -869,7 +869,7 @@ std::vector<uint8_t> writeGdr(std::vector<Click> const& clicks, std::string cons
                               double duration) {
     MpOut o;
     o.map(12);
-    o.str("gameVersion"); o.f64(2.2081);
+    o.str("gameVersion"); o.f64(2.2091);
     o.str("description"); o.str("Made by the sketch Predict bot");
     o.str("version"); o.f64(1.0);
     o.str("duration"); o.f64(duration);

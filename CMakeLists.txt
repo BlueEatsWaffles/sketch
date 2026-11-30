@@ -3,7 +3,7 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-project(Sketch VERSION 1.2.3)
+project(Sketch VERSION 1.2.4)
 
 file(GLOB SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
 add_library(${PROJECT_NAME} SHARED ${SOURCES})
@@ -18,10 +18,11 @@ endif()
 add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
 
 # Dear ImGui drawn on top of cocos2d (the menu itself).
-# TIP: for a reproducible build, replace "geode" with a commit hash from
-#      https://github.com/matcool/gd-imgui-cocos/commits/geode
-set(IMGUI_VERSION "v1.92.3")
-CPMAddPackage("gh:matcool/gd-imgui-cocos#geode")
+# Pinned to the gd-imgui-cocos version made for Geode 6 / GD 2.2091
+# (https://github.com/matcool/gd-imgui-cocos/commits/geode), with the ImGui
+# version it was made with.
+set(IMGUI_VERSION "v1.92.4")
+CPMAddPackage("gh:matcool/gd-imgui-cocos#934958c68b1f050a8976d893584fa71368c1df1f")
 target_link_libraries(${PROJECT_NAME} imgui-cocos)
 
 if (WIN32)

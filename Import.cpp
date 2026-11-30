@@ -1,4 +1,5 @@
 #include "Import.hpp"
+#include "Paths.hpp"
 #include "Bot.hpp"
 #include "Config.hpp"
 #include "ImportCore.hpp"
@@ -89,10 +90,10 @@ void scan() {
     if (!g_scanning.compare_exchange_strong(expected, true)) return;
     std::vector<Root> roots;
     roots.push_back({bot::folder(), 2});                          // our macros folder (drop files here)
-    roots.push_back({dirs::getModsSaveDir(), 4});                 // every Geode mod's save folder
-    roots.push_back({dirs::getModConfigDir(), 4});                // every Geode mod's config folder
-    roots.push_back({dirs::getGameDir(), 3});                     // the Geometry Dash folder
-    roots.push_back({dirs::getSaveDir(), 2});                     // AppData\Local\GeometryDash
+    roots.push_back({paths::modsSave(), 4});                 // every Geode mod's save folder
+    roots.push_back({paths::modsConfig(), 4});                // every Geode mod's config folder
+    roots.push_back({paths::game(), 3});                     // the Geometry Dash folder
+    roots.push_back({paths::gdSave(), 2});                     // AppData\Local\GeometryDash
     if (cfg().importDir[0]) roots.push_back({util::u8path(cfg().importDir), 5});
 
     std::thread([roots] {

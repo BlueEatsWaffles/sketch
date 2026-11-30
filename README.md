@@ -2,7 +2,7 @@
 
 by **BlueEatsWaffles**
 
-A notebook-style mod menu for **Geometry Dash 2.2081** (Geode v5, Windows).
+A notebook-style mod menu for **Geometry Dash 2.2091** (Geode v6, Windows).
 It looks like your drawing: a grey page, light grey side tabs, thick black marker lines.
 
 Press **Tab** in game to open it. To change the key: in the menu go to **Extra** > **Open / close menu**,
@@ -100,7 +100,7 @@ squish, theme cards pop in, themes fade into each other. **Bounciness** slider: 
 You need a free GitHub account. GitHub's computers build the mod for you.
 There are **no folders** to upload, just files.
 
-1. Unzip the zip I sent (for example `sketch-v1.2.3.zip`).
+1. Unzip the zip I sent (for example `sketch-v1.2.4.zip`).
 2. On github.com, tap **+** (top right), then **New repository**. Name it `sketchbook-menu`,
    tick **Add a README file**, and tap **Create repository**.
 3. Tap **Add file**, then **Upload files**. Pick **all the files** from the unzipped folder
@@ -118,6 +118,11 @@ There are **no folders** to upload, just files.
 
 **If the build fails (red X):** open the run, tap the failed step, copy the red error text,
 and send it to me. I'll fix it.
+
+**Moving to GD 2.2091 (sketch v1.2.4 or newer)?** Your old build file still says Geode 5, so update it once:
+open `.github/workflows` in your repository, tap the workflow file, tap the **pencil** (edit), delete
+everything, paste in everything from the new `build-workflow.txt`, and tap **Commit changes**.
+Your game also needs **Geode 6** (run the Geode installer again from geode-sdk.org).
 
 ---
 
