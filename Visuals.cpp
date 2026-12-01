@@ -617,6 +617,20 @@ bool isDebugNode(CCDrawNode* node) {
     return pl && node && pl->m_debugDrawNode == node;
 }
 
+bool isOverlayNode(CCDrawNode* node) {
+    if (!node) return false;
+    if (node == g_borders || node == g_bordersTop || node == g_marks) return true;
+    return isDebugNode(node);
+}
+
+void overlayNodes(std::vector<CCNode*>& out) {
+    auto pl = GameManager::sharedState()->m_playLayer;
+    if (!pl) return;  // our nodes only live while a level is open
+    for (CCNode* n : {static_cast<CCNode*>(g_borders), static_cast<CCNode*>(g_bordersTop), static_cast<CCNode*>(g_marks),
+                      static_cast<CCNode*>(pl->m_debugDrawNode)})
+        if (n) out.push_back(n);
+}
+
 ccColor4F recolor(ccColor4F const& o) {
     auto const& c = cfg();
     if (c.hbRainbow) {

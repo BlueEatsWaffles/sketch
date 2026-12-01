@@ -706,8 +706,17 @@ void tabVisual() {
                "Makes the whole game look hand-drawn in a notebook: pencil lines, colored pencil and lined paper. "
                "Only changes the look.");
     if (ui::subBegin("##visionsub", c.vision)) {
+        static char const* const styles[] = {"Pencil", "Pen", "Crayon"};
+        ui::segmented("##vstyle", &c.visionStyle, styles, 3);
+        static char const* const styleNotes[] = {
+            "Pencil: soft gray lines and colored-pencil colors.",
+            "Pen: clean dark ink lines, like a comic.",
+            "Crayon: thick waxy lines and bright streaky colors.",
+        };
+        ui::note(styleNotes[util::clamp(c.visionStyle, 0, 2)]);
         ui::toggle("Wiggly lines", &c.visionWiggle, "The lines wiggle a little, 12 times a second, like a cartoon.");
-        ui::note("Style: Pencil. Busy parts of a level keep only their main lines so they stay easy to read.");
+        ui::note("Busy parts of a level keep only their main lines so they stay easy to read. Your icon gets a dark "
+                 "outline, and hit borders stay sharp. Die = eraser, win = gold star.");
         if (vision::failed()) {
             std::string m = "Sketch Vision can't run on this PC: " + vision::error();
             ui::note(m.c_str());

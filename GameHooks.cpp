@@ -5,6 +5,7 @@
 #include "Predict.hpp"
 #include "Render.hpp"
 #include "Stats.hpp"
+#include "Vision.hpp"
 #include "Visuals.hpp"
 
 #include <Geode/Geode.hpp>
@@ -20,6 +21,7 @@ class $modify(SKPlayLayer, PlayLayer) {
     bool init(GJGameLevel* level, bool dontCreateObjects) {
         stats::onLevelEnter();
         visuals::onLevelEnter();
+        vision::onLevelReset();
         hacks::g_inInit = true;
         bool ok = PlayLayer::init(level, dontCreateObjects);
         hacks::g_inInit = false;
@@ -35,6 +37,7 @@ class $modify(SKPlayLayer, PlayLayer) {
         stats::onReset(this);
         hacks::onReset(this);
         visuals::onReset(this);
+        vision::onLevelReset();
         bot::onReset(this, hacks::g_inInit);
     }
 
@@ -60,6 +63,7 @@ class $modify(SKPlayLayer, PlayLayer) {
         m_isTestMode = prevTest;
         if (realHazard && player && player->m_isDead) {
             visuals::addDeathMarker(this, player);
+            vision::onDeath(player);
             stats::onDeath(this);
             hacks::onDeath(this);
             render::onDeath();
@@ -76,6 +80,7 @@ class $modify(SKPlayLayer, PlayLayer) {
         PlayLayer::levelComplete();
         m_isTestMode = prevTest;
         stats::onComplete();
+        vision::onWin();
         bot::onComplete();
         render::onLevelComplete();
     }
@@ -84,6 +89,7 @@ class $modify(SKPlayLayer, PlayLayer) {
         predictor::onQuit();
         bot::onQuit();
         render::onQuit();
+        vision::onLevelReset();
         saveConfigIfChanged();
         PlayLayer::onQuit();
     }
