@@ -166,6 +166,24 @@ CCDrawNode* g_borders = nullptr;     // the joined shapes
 CCDrawNode* g_bordersTop = nullptr;  // path, clicks, the dot
 uint64_t g_bordersHash = 0;
 bool g_bordersShown = false;
+int g_bordersCount = 0;       // shapes found last frame (shown in the menu)
+bool g_bordersBackup = false; // found them the slow (backup) way
+
+// What part of the level is on screen right now (in level coordinates), plus
+// a margin. Works with camera zoom and rotation.
+CCRect viewRect(PlayLayer* pl, float margin) {
+    auto win = CCDirector::sharedDirector()->getWinSize();
+    CCPoint const corners[4] = {ccp(0.f, 0.f), ccp(win.width, 0.f), ccp(0.f, win.height), ccp(win.width, win.height)};
+    float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+    for (auto const& c : corners) {
+        CCPoint p = pl->m_objectLayer->convertToNodeSpace(c);
+        x0 = util::minv(x0, p.x);
+        y0 = util::minv(y0, p.y);
+        x1 = util::maxv(x1, p.x);
+        y1 = util::maxv(y1, p.y);
+    }
+    return CCRect(x0 - margin, y0 - margin, (x1 - x0) + margin * 2.f, (y1 - y0) + margin * 2.f);
+}
 std::deque<CCPoint> g_path[2];
 
 enum BorderKind { BHazard = 0, BSolid = 1, BSpecial = 2 };
@@ -381,6 +399,23 @@ void hitBorders(PlayLayer* pl) {
     Hash fp;
     std::vector<CCPoint> shape;
     shape.reserve(40);
+    // one object: if it has a border, add its shape to its kind's group
+    auto consider = [&](GameObject* o) {
+        if (!o || o->m_isGroupDisabled) return;
+        if (o == pl->m_player1 || o == pl->m_player2) return;
+        int kind = BHazard;
+        if (!borderOf(pl, o, hw, hh, shape, kind) || shape.size() < 3) return;
+        if (kind < 0 || kind > 2) return;
+        auto& g = groups[kind];
+        if (used[kind] >= g.size()) g.emplace_back();
+        auto& poly = g[used[kind]++];
+        poly.clear();
+        for (auto const& p : shape) poly.push_back({p.x, p.y});
+        fp.add(&kind, sizeof(kind));
+        fp.add(poly.data(), poly.size() * sizeof(hitunion::Pt));
+    };
+
+    // Fast way: the game's own grid of what's on screen.
     int cols = static_cast<int>(pl->m_sections.size());
     int c0 = util::minv(pl->m_leftSectionIndex, pl->m_rightSectionIndex);
     int c1 = util::maxv(pl->m_leftSectionIndex, pl->m_rightSectionIndex);
@@ -389,28 +424,36 @@ void hitBorders(PlayLayer* pl) {
     for (int ci = util::maxv(0, c0); ci <= c1 && ci < cols; ci++) {
         auto* column = pl->m_sections[static_cast<size_t>(ci)];
         if (!column || static_cast<size_t>(ci) >= pl->m_sectionSizes.size() || !pl->m_sectionSizes[static_cast<size_t>(ci)]) continue;
-        int rows = static_cast<int>(column->size());
+        auto* sizes = pl->m_sectionSizes[static_cast<size_t>(ci)];
+        int rows = static_cast<int>(util::minv(column->size(), sizes->size()));
         for (int ri = util::maxv(0, r0); ri <= r1 && ri < rows; ri++) {
             auto* cell = column->at(static_cast<size_t>(ri));
             if (!cell) continue;
-            int count = pl->m_sectionSizes[static_cast<size_t>(ci)]->at(static_cast<size_t>(ri));
+            int count = sizes->at(static_cast<size_t>(ri));
             for (int oi = 0; oi < count && oi < static_cast<int>(cell->size()); oi++) {
                 GameObject* o = cell->at(static_cast<size_t>(oi));
-                if (!o || !o->m_isActivated || o->m_isGroupDisabled) continue;
-                if (o == pl->m_player1 || o == pl->m_player2) continue;
-                int kind = BHazard;
-                if (!borderOf(pl, o, hw, hh, shape, kind) || shape.size() < 3) continue;
-                if (kind < 0 || kind > 2) continue;
-                auto& g = groups[kind];
-                if (used[kind] >= g.size()) g.emplace_back();
-                auto& poly = g[used[kind]++];
-                poly.clear();
-                for (auto const& p : shape) poly.push_back({p.x, p.y});
-                fp.add(&kind, sizeof(kind));
-                fp.add(poly.data(), poly.size() * sizeof(hitunion::Pt));
+                if (o && o->m_isActivated) consider(o);
             }
         }
     }
+    g_bordersBackup = false;
+
+    // Backup way: if the grid gave nothing (2.209 changed how it's kept), look
+    // through every object in the level and keep the ones on screen.
+    if (used[0] + used[1] + used[2] == 0 && pl->m_objects) {
+        CCRect view = viewRect(pl, hw + hh + 40.f);
+        ccArray* all = pl->m_objects->data;
+        unsigned n = all ? all->num : 0u;
+        for (unsigned i = 0; i < n; i++) {
+            auto* o = static_cast<GameObject*>(all->arr[i]);
+            if (!o) continue;
+            CCPoint p = o->getPosition();
+            if (p.x < view.getMinX() || p.x > view.getMaxX() || p.y < view.getMinY() || p.y > view.getMaxY()) continue;
+            consider(o);
+        }
+        g_bordersBackup = true;
+    }
+    g_bordersCount = static_cast<int>(used[0] + used[1] + used[2]);
 
     // colors and sizes count too (rainbow changes every frame)
     for (int k = 0; k < 3; k++) {
@@ -510,6 +553,9 @@ void hitBorders(PlayLayer* pl) {
 }
 
 }  // namespace
+
+int borderShapes() { return g_bordersCount; }
+bool bordersBackup() { return g_bordersBackup; }
 
 void addDeathMarker(PlayLayer*, PlayerObject* p) {
     if (!p) return;

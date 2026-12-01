@@ -12,6 +12,12 @@ or in Geode go to **Mods** > **sketch** > the **gear** (Settings) > **Menu key**
 
 ## What's inside
 
+**Sketch Vision** (new, Visual tab): makes the whole game look hand-drawn in a notebook - wobbly pencil lines,
+colored-pencil colors, shading and lined paper. Works everywhere (levels, editor, menus). The lines wiggle 12 times a
+second (you can turn that off). Busy parts of a level keep only their main lines so they stay easy to read.
+Set a key to flip it on and off. It only changes the look, so it doesn't touch safe mode.
+The Sketch menu itself stays normal on top.
+
 **Predict** (new tab): press **Predict this level!** and a bot plays the level all by itself.
 It restarts the level, turns on practice mode (so nothing is saved), and never uses speedhack.
 It tries, dies, goes back a bit (backtracking) and tries again until it wins. Then it plays the whole
@@ -100,7 +106,7 @@ squish, theme cards pop in, themes fade into each other. **Bounciness** slider: 
 You need a free GitHub account. GitHub's computers build the mod for you.
 There are **no folders** to upload, just files.
 
-1. Unzip the zip I sent (for example `sketch-v1.2.6.zip`).
+1. Unzip the zip I sent (for example `sketch-v1.2.8.zip`).
 2. On github.com, tap **+** (top right), then **New repository**. Name it `sketchbook-menu`,
    tick **Add a README file**, and tap **Create repository**.
 3. Tap **Add file**, then **Upload files**. Pick **all the files** from the unzipped folder

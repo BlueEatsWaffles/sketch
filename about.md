@@ -4,6 +4,7 @@ by **BlueEatsWaffles**
 
 A hand-drawn, notebook-style mod menu. Press **Tab** to open it (change the key in this mod's settings).
 
+- **Sketch Vision**: the whole game looks hand-drawn in a notebook (pencil lines, colored pencil, lined paper)
 - **Predict**: a bot that beats the level by itself, on normal and 2-player levels (early / normal / late clicks,
   smart backtracking, practice mode, no speedhack). Save the run as a macro, to Downloads, or to your own folder
 - **Bot**: macro bot and replay bot (with frame fixes), macro library, frame stepper

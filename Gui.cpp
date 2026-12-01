@@ -11,6 +11,7 @@
 #include "Ui.hpp"
 #include "Util.hpp"
 #include "Visuals.hpp"
+#include "Vision.hpp"
 #include "WinPaths.hpp"
 
 #include <Geode/Geode.hpp>
@@ -700,6 +701,21 @@ void tabPlayer() {
 void tabVisual() {
     auto& c = cfg();
     float s = ui::sc();
+    ui::section("Sketch Vision");
+    ui::toggle("Sketch Vision", &c.vision,
+               "Makes the whole game look hand-drawn in a notebook: pencil lines, colored pencil and lined paper. "
+               "Only changes the look.");
+    if (ui::subBegin("##visionsub", c.vision)) {
+        ui::toggle("Wiggly lines", &c.visionWiggle, "The lines wiggle a little, 12 times a second, like a cartoon.");
+        ui::note("Style: Pencil. Busy parts of a level keep only their main lines so they stay easy to read.");
+        if (vision::failed()) {
+            std::string m = "Sketch Vision can't run on this PC: " + vision::error();
+            ui::note(m.c_str());
+        }
+        ui::subEnd();
+    }
+    ui::keybind("Sketch Vision on/off key", &c.visionKey);
+
     ui::section("Hitboxes");
     ui::toggle("Show hitboxes", &c.hitboxes, "Shows the invisible boxes the game uses to check if you hit something.");
     ui::toggle("Show hitboxes when I die", &c.hitboxOnDeath);
@@ -752,6 +768,12 @@ void tabVisual() {
             ui::colorEdit("Orbs, pads, portals", &c.hbSpecial);
         }
         ui::colorEdit("Player dot & path", &c.hbPlayer);
+        if (hacks::playLayer()) {
+            char info[96];
+            std::snprintf(info, sizeof(info), "Shapes on screen: %d%s", visuals::borderShapes(),
+                          visuals::bordersBackup() ? " (found with the backup search)" : "");
+            ui::note(info);
+        }
         ui::subEnd();
     }
     ui::keybind("Hit borders on/off key", &c.hitBordersKey);

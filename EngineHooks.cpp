@@ -89,6 +89,12 @@ bool handleKey(int key, bool down, bool repeat) {
         return true;
     }
 
+    if (key == c.visionKey && !repeat) {
+        c.vision = !c.vision;
+        overlay::toast(c.vision ? "Sketch Vision ON" : "Sketch Vision OFF");
+        return true;
+    }
+
     auto pl = hacks::playLayer();
     if (!pl) return false;
     if (predictor::active()) return false;  // the Predict bot is busy - no hotkeys

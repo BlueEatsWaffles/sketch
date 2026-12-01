@@ -59,6 +59,7 @@ void visitAll(MenuConfig& c, V& v) {
     F(hbFillAlpha); F(hbHazard); F(hbSolid); F(hbSpecial); F(hbOther); F(hbPlayer); F(playerBox);
     F(rainbow); F(rainbowSpeed); F(rainbowTrail); F(noWaveTrail); F(solidWave); F(noTrail);
     F(hideAttempts); F(hidePercent); F(hideProgress); F(accuratePercent); F(percentDecimals);
+    F(vision); F(visionWiggle); F(visionKey);
     F(deathMarkers); F(clickMarkers);
     // speed
     F(speedhack); F(speed); F(speedAudio); F(speedOnlyInLevel); F(speedKey); F(fpsBypass); F(fpsValue);

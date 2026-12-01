@@ -15,4 +15,7 @@ void addClickMarker(PlayLayer* pl, bool p1);
 void clearDeathMarkers();
 cocos2d::ccColor4F recolor(cocos2d::ccColor4F const& original);
 
+int borderShapes();     // hit border shapes found on screen last frame
+bool bordersBackup();   // true = found them with the backup search
+
 }  // namespace visuals

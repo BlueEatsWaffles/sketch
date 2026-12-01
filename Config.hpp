@@ -159,6 +159,9 @@ struct MenuConfig {
     bool hideProgress = false;
     bool accuratePercent = false;
     int percentDecimals = 2;
+    bool vision = false;         // Sketch Vision: the whole game looks hand-drawn
+    bool visionWiggle = true;    // Sketch Vision lines wiggle 12 times a second
+    int visionKey = -1;
     bool deathMarkers = false;
     bool clickMarkers = false;
 
