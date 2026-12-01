@@ -193,6 +193,8 @@ uniform vec4 u_erase;        // where you died: x, y (px), size (px), how far th
 uniform vec4 u_eraser;       // the eraser: x, y (px), how visible (0..1), how strong the wipe is (0..1)
 uniform vec4 u_star;         // gold star sticker: x, y (px), size (px), shown (0/1)
 uniform vec4 u_star2;        // star: turn (radians), scale, impact lines (0..1)
+uniform vec4 u_poof;         // chalk dust where you died: x, y (px), size (px), time since (s), < 0 = off
+uniform vec3 u_poofCol;      // the player's main color (some of the dust)
 
 vec3 sv_lift(vec3 c, float dark, float gain) {
     return clamp(mix(c, sqrt(c), dark) * gain, 0.0, 1.0);
@@ -311,7 +313,41 @@ void main() {
     vec3 lcol = u_ink * (1.0 - u_p1.x) + hue * 0.6 * u_p1.x;
     col = mix(col, lcol, clamp(la, 0.0, 1.0));
 
-    // 9. eraser: wipe the drawing where you died
+    // 9a. chalk dust: the player poofs into a little cloud
+    if (u_poof.w >= 0.0 && u_poof.w < 0.95) {
+        float t = u_poof.w;
+        float R = u_poof.z;
+        vec2 q = px - u_poof.xy;
+        if (dot(q, q) < 10.0 * R * R) {
+            float fade = 1.0 - smoothstep(0.3, 0.9, t);
+            float grow = 1.0 - exp(-7.0 * t);
+            float cloud = 1.0 - smoothstep(R * 0.42 * (0.6 + grow), R * 0.58 * (0.6 + grow), length(q - vec2(0.0, R * 0.3 * t)));
+            for (int i = 0; i < 9; i++) {
+                float fi = float(i);
+                float ang = fi * 0.6981317 + 0.35 * sin(fi * 3.1);
+                float spd = 0.7 + 0.5 * sv_hash(vec2(fi, 4.0));
+                vec2 c = vec2(cos(ang), sin(ang)) * R * 1.05 * spd * grow + vec2(0.0, R * 0.35 * t);
+                float rr = R * (0.30 + 0.14 * sv_hash(vec2(fi, 9.0))) * (0.7 + 0.9 * grow);
+                cloud = max(cloud, 1.0 - smoothstep(rr * 0.75, rr, length(q - c)));
+            }
+            float powder = cloud * (0.62 + 0.38 * tooth) * (0.85 + 0.15 * sv_noise(px / (5.0 * k))) * fade;
+            col = mix(col, vec3(0.99, 0.985, 0.975), powder * 0.88);
+            float rim = 1.0 - smoothstep(0.12, 0.38, abs(cloud - 0.5));
+            col = mix(col, u_ink * 0.85 + 0.12, rim * fade * 0.6);
+            for (int i = 0; i < 14; i++) {
+                float fi = float(i);
+                float ang = sv_hash(vec2(fi, 1.7)) * 6.2831853;
+                float spd = 1.3 + 1.2 * sv_hash(vec2(fi, 2.9));
+                vec2 c = vec2(cos(ang), sin(ang)) * R * spd * (1.0 - exp(-5.0 * t)) - vec2(0.0, R * 0.6 * t * t);
+                float sr = R * 0.065 * (1.0 - 0.55 * t);
+                float sp = 1.0 - smoothstep(sr * 0.55, sr, length(q - c));
+                vec3 scol = mix(vec3(0.62, 0.62, 0.66), u_poofCol, step(0.45, sv_hash(vec2(fi, 5.3))));
+                col = mix(col, scol, sp * fade);
+            }
+        }
+    }
+
+    // 9b. eraser: wipe the drawing (and the dust) where you died
     if (u_eraser.w > 0.001) {
         float R = u_erase.z;
         vec2 r = sv_rot(px - u_erase.xy, -0.61);

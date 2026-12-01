@@ -716,7 +716,7 @@ void tabVisual() {
         ui::note(styleNotes[util::clamp(c.visionStyle, 0, 2)]);
         ui::toggle("Wiggly lines", &c.visionWiggle, "The lines wiggle a little, 12 times a second, like a cartoon.");
         ui::note("Busy parts of a level keep only their main lines so they stay easy to read. Your icon gets a dark "
-                 "outline, and hit borders stay sharp. Die = eraser, win = gold star.");
+                 "outline, and hit borders stay sharp. Die = chalk dust + eraser, win = gold star. Videos and screenshots look hand-drawn too.");
         if (vision::failed()) {
             std::string m = "Sketch Vision can't run on this PC: " + vision::error();
             ui::note(m.c_str());

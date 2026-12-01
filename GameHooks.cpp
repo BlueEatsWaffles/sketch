@@ -21,7 +21,7 @@ class $modify(SKPlayLayer, PlayLayer) {
     bool init(GJGameLevel* level, bool dontCreateObjects) {
         stats::onLevelEnter();
         visuals::onLevelEnter();
-        vision::onLevelReset();
+        vision::onLevelGone();
         hacks::g_inInit = true;
         bool ok = PlayLayer::init(level, dontCreateObjects);
         hacks::g_inInit = false;
@@ -37,7 +37,7 @@ class $modify(SKPlayLayer, PlayLayer) {
         stats::onReset(this);
         hacks::onReset(this);
         visuals::onReset(this);
-        vision::onLevelReset();
+        vision::onRestart();
         bot::onReset(this, hacks::g_inInit);
     }
 
@@ -89,7 +89,7 @@ class $modify(SKPlayLayer, PlayLayer) {
         predictor::onQuit();
         bot::onQuit();
         render::onQuit();
-        vision::onLevelReset();
+        vision::onLevelGone();
         saveConfigIfChanged();
         PlayLayer::onQuit();
     }

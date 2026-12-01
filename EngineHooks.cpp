@@ -8,6 +8,7 @@
 #include "Render.hpp"
 #include "Ui.hpp"
 #include "Util.hpp"
+#include "Vision.hpp"
 #include "Visuals.hpp"
 
 #include <Geode/Geode.hpp>
@@ -42,6 +43,7 @@ class $modify(SKScheduler, CCScheduler) {
         }
 
         hacks::engineTick(realDt);
+        vision::tick(render::locksTime() ? dt : realDt);  // video time while recording
         CCScheduler::update(dt);
         if (render::active()) render::capture(realDt);
         render::tick(realDt);

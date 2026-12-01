@@ -19,7 +19,8 @@ second (you can turn that off). Busy parts of a level keep only their main lines
 Bright, pale levels keep their colors too.
 Your icon stays clear: it's drawn normally with a dark outline (no wiggle), and hit borders, hitboxes and markers
 stay sharp on top.
-When you die, a little eraser scrubs out the spot. When you beat a level, a gold star sticker slaps onto the page.
+When you die, your icon poofs into chalk dust (with any death effect) and a little eraser scrubs out the spot. When you beat a level, a gold star sticker slaps onto the page.
+The Video Maker and the screenshot key keep the hand-drawn look too.
 Set a key to flip it on and off. It only changes the look, so it doesn't touch safe mode.
 The Sketch menu itself stays normal on top.
 
@@ -111,7 +112,7 @@ squish, theme cards pop in, themes fade into each other. **Bounciness** slider: 
 You need a free GitHub account. GitHub's computers build the mod for you.
 There are **no folders** to upload, just files.
 
-1. Unzip the zip I sent (for example `sketch-v1.2.11.zip`).
+1. Unzip the zip I sent (for example `sketch-v1.2.12.zip`).
 2. On github.com, tap **+** (top right), then **New repository**. Name it `sketchbook-menu`,
    tick **Add a README file**, and tap **Create repository**.
 3. Tap **Add file**, then **Upload files**. Pick **all the files** from the unzipped folder

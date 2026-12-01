@@ -8,6 +8,7 @@
 #include "Hacks.hpp"
 #include "Overlay.hpp"
 #include "Png.hpp"
+#include "Vision.hpp"
 #include "Predict.hpp"
 #include "Util.hpp"
 
@@ -384,6 +385,7 @@ void drawBig(CCScene* scene) {
     glClearColor(0.f, 0.f, 0.f, 1.f);
     glClear(GL_COLOR_BUFFER_BIT);
     scene->visit();
+    vision::capture();  // Sketch Vision look in the video too
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glReadPixels(0, 0, g.cw, g.ch, GL_RGB, GL_UNSIGNED_BYTE, g.buf.data());
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(oldFbo));
@@ -736,6 +738,7 @@ void capture(float realDt) {
         } else {
             g.rt->beginWithClear(0.f, 0.f, 0.f, 1.f);
             scene->visit();
+            vision::capture();
             glPixelStorei(GL_PACK_ALIGNMENT, 1);
             glReadPixels(0, 0, g.cw, g.ch, builtinFmt ? GL_BGRA : GL_RGB, GL_UNSIGNED_BYTE, g.buf.data());
             g.rt->end();
@@ -810,6 +813,7 @@ bool screenshot(std::string& savedPath) {
     std::vector<uint8_t> buf(static_cast<size_t>(w) * static_cast<size_t>(h) * 3u);
     rt->beginWithClear(0.f, 0.f, 0.f, 1.f);
     scene->visit();
+    vision::capture();
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, buf.data());
     rt->end();
