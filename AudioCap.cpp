@@ -22,6 +22,7 @@ int g_rate = 44100;
 double g_latency = 0.0;
 
 int16_t toPcm(float v) {
+    if (!(v == v)) v = 0.f;  // NaN (broken sound) -> silence instead of garbage
     v = std::clamp(v, -1.f, 1.f);
     return static_cast<int16_t>(v * 32767.f);
 }

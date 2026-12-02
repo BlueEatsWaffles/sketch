@@ -1,4 +1,5 @@
 #include "Gui.hpp"
+#include "BlackHole.hpp"
 #include "Bot.hpp"
 #include "Config.hpp"
 #include "Hacks.hpp"
@@ -9,6 +10,7 @@
 #include "Stats.hpp"
 #include "Theme.hpp"
 #include "Ui.hpp"
+#include "Unlock.hpp"
 #include "Util.hpp"
 #include "Visuals.hpp"
 #include "Vision.hpp"
@@ -53,8 +55,8 @@ std::string g_importSel;
 bool g_autoChecked = false;
 
 constexpr int kTabCount = 9;
-char const* const kTabs[kTabCount] = {"Bot", "Predict", "Player", "Visual", "Speed", "Render", "Labels", "Extra", "Themes"};
-char const* const kTabTitles[kTabCount] = {"Bot & Replays", "Predict", "Player", "Hitboxes & Visuals", "Speed",
+char const* const kTabs[kTabCount] = {"Bot", "Pathfinder", "Player", "Visual", "Speed", "Render", "Labels", "Extra", "Themes"};
+char const* const kTabTitles[kTabCount] = {"Bot & Replays", "Pathfinder", "Player", "Hitboxes & Visuals", "Speed",
                                            "Video Maker",   "Labels",  "Extra",  "Themes"};
 
 char const* const kFontNames[] = {"ImGui pixel font", "Segoe UI Bold", "Comic Sans Bold (sketchy!)", "Consolas Bold",
@@ -396,7 +398,7 @@ void tabBot() {
 }
 
 // ---------------------------------------------------------------------------
-//  Tab: Predict (a bot that beats the level by itself)
+//  Tab: Pathfinder (a bot that beats the level by itself)
 // ---------------------------------------------------------------------------
 std::string g_predictSaved;  // where the last file went
 
@@ -539,17 +541,17 @@ void tabPredict() {
     bool act = predictor::active();
     auto pl = hacks::playLayer();
 
-    ui::note("Press the button and a bot plays the level all by itself. It tries, dies, goes back a bit "
-             "(backtracking) and tries again until it wins. It uses practice mode while it thinks and "
-             "never uses speedhack.");
+    ui::note("Pathfinder finds a way through the level all by itself. It tries, dies, goes back a bit "
+             "(backtracking) and tries again until it wins. If it took a wrong turn it goes back further "
+             "and tries another path. It uses practice mode while it thinks and never uses speedhack.");
     predictCard();
     ui::spacing(4);
 
     float bh = ui::rowH() * 1.6f;
     if (!act) {
-        if (ui::button("Predict this level!##pgo", v2(-1.f, bh), true)) {
+        if (ui::button("Find the path!##pgo", v2(-1.f, bh), true)) {
             if (!pl) {
-                overlay::toast("Open a level first, then press Predict.", overlay::Warn);
+                overlay::toast("Open a level first, then press Find the path!", overlay::Warn);
             } else if (predictor::start(pl)) {
                 g_predictSaved.clear();
                 if (g_open) toggle();  // close the menu so you can watch
@@ -581,7 +583,7 @@ void tabPredict() {
     ui::toggle("Double-check from the start", &c.predictVerify,
                "When it wins, it plays the whole run again from 0% to make sure it works.\nKeep this on!");
     ui::toggle("Show the bot thinking", &c.predictShow, "Shows how far the bot got while it thinks.");
-    ui::sliderInt("Thinking speed", &c.predictBudget, 4, 40,
+    ui::sliderInt("Thinking speed", &c.predictBudget, 4, 60,
                   "Milliseconds of thinking per frame.\nBigger = finds the run faster, but the game gets choppy.");
 
     ui::section("Save the run");
@@ -649,9 +651,10 @@ void tabPredict() {
     ui::section("Good to know");
     ui::note("- Works on normal and 2-player levels (each player gets its own clicks).\n"
              "- Platformer levels aren't supported yet.\n"
-             "- Hard levels can take a few minutes. Short levels take seconds.\n"
+             "- Short levels take seconds. Extreme demons can take a long time: turn Thinking speed up and let it run.\n"
+             "- It can only beat levels that are possible at 240 ticks a second.\n"
              "- It's in practice mode, so nothing gets saved to your stats.\n"
-             "- The file is named after the level, with \" - bot\" at the end.");
+             "- When it wins it asks if you want to save the run, then plays it for you.");
 }
 
 // ---------------------------------------------------------------------------
@@ -829,7 +832,7 @@ void tabVisual() {
 void tabSpeed() {
     auto& c = cfg();
     float s = ui::sc();
-    if (predictor::active()) ui::note("Speedhack and slow motion are paused while Predict is thinking.");
+    if (predictor::active()) ui::note("Speedhack and slow motion are paused while Pathfinder is thinking.");
     ui::section("Speedhack");
     ui::toggle("Speedhack", &c.speedhack, "Makes the whole game faster or slower.");
     if (ui::subBegin("##speedsub", c.speedhack)) {
@@ -1264,6 +1267,23 @@ bool themeCard(char const* idStr, char const* name, ThemeColors const& tc, bool 
     dl->PopClipRect();
     ui::sketchRect(dl, a, b, theme::col(theme::mix(L.outline, L.accent, util::clamp(sel, 0.f, 1.f))),
                    (cfg().outline + sel * 1.5f) * s * 0.85f, r, id);
+    if (theme::locked(index)) {
+        // padlock in the corner + a "FREE" tag
+        ImVec2 lc(b.x - 13.f * s, a.y + 14.f * s);
+        dl->AddCircleFilled(lc, 11.f * s, theme::col(L.field));
+        dl->AddCircle(lc, 11.f * s, theme::col(L.outline), 0, 1.6f * s);
+        dl->PathArcTo(v2(lc.x, lc.y - 1.5f * s), 3.4f * s, 3.14159f, 6.28318f, 10);
+        dl->PathStroke(theme::col(L.text), 0, 1.8f * s);
+        dl->AddRectFilled(v2(lc.x - 5.f * s, lc.y - 1.5f * s), v2(lc.x + 5.f * s, lc.y + 5.5f * s), theme::col(L.text), 1.5f * s);
+        char const* price = "FREE";
+        float tsz = ImGui::GetFontSize() * 0.85f;
+        ImVec2 ts = ui::textSize(price, nullptr, tsz);
+        ImVec2 p0(a.x + 6.f * s, a.y + 6.f * s), p1(p0.x + ts.x + 10.f * s, p0.y + ts.y + 4.f * s);
+        dl->AddRectFilled(p0, p1, theme::col(L.accent), 6.f * s);
+        dl->AddRect(p0, p1, theme::col(L.outline), 6.f * s, 0, 1.4f * s);
+        ui::text(dl, v2(p0.x + 5.f * s, p0.y + 2.f * s), theme::col(L.accentText), price, nullptr, tsz);
+        if (hov) ImGui::SetTooltip("%s", "Black Hole: free with the code from the sketch Discord. Click to try it or unlock it.");
+    }
     if (sel > 0.01f) {
         float e = util::clamp(sel, 0.f, 1.3f);
         ImVec2 cc(b.x - 11.f * s, a.y + 11.f * s);
@@ -1273,6 +1293,38 @@ bool themeCard(char const* idStr, char const* name, ThemeColors const& tc, bool 
     }
     ImGui::PopStyleVar();
     return pressed;
+}
+
+// The Black Hole theme: try it, get the free code in the Discord, type it in.
+bool g_bhPanel = false;
+char g_bhKeyInput[96] = "";
+
+void blackHolePanel() {
+    auto& c = cfg();
+    float s = ui::sc();
+    float gap = ImGui::GetStyle().ItemSpacing.x;
+    ui::section("Black Hole theme");
+    if (unlock::blackHole()) {
+        ui::status(2, "Unlocked", "Enjoy your black hole!");
+        if (ui::button("Use Black Hole##bhuse", v2(-1.f, 0), true)) c.themeIndex = theme::blackHoleIndex();
+        return;
+    }
+    ui::note("A real black hole on your menu page: stars fall in and stretch like spaghetti, the glowing disk spins, "
+             "light bends over the top, and every few seconds a comet gets eaten with a flash.");
+    float bw = (ImGui::GetContentRegionAvail().x - 8.f * s - gap) / 2.f;
+    char tryLabel[64];
+    if (unlock::previewing())
+        std::snprintf(tryLabel, sizeof(tryLabel), "Test driving... %ds##bhtry", static_cast<int>(unlock::previewLeft() + 0.99f));
+    else
+        std::snprintf(tryLabel, sizeof(tryLabel), "Try it for 15 seconds##bhtry");
+    if (ui::button(tryLabel, v2(bw, 0))) unlock::startPreview(15.f);
+    ImGui::SameLine();
+    if (ui::button("Join the Discord##bhdisc", v2(bw, 0), true)) unlock::openDiscord();
+    ui::inputText("Code", g_bhKeyInput, sizeof(g_bhKeyInput), "the code from the sketch Discord");
+    if (ui::button("Unlock##bhgo", v2(-1.f, 0))) unlock::check(g_bhKeyInput);
+    if (unlock::statusLevel() >= 0) ui::status(unlock::statusLevel(), unlock::statusText().c_str(), "");
+    ui::note("It's free! Join the sketch Discord, grab the Black Hole code there and type it in above.");
+    ui::note("Keep the code to yourself. Whoever shares it with others will face consequences.");
 }
 
 void tabThemes() {
@@ -1288,7 +1340,8 @@ void tabThemes() {
         int n = theme::customIndex();  // not "Custom"
         if (n > 1) {
             int pick = c.themeIndex;
-            while (pick == c.themeIndex) pick = static_cast<int>(rng() % static_cast<unsigned>(n));
+            for (int tries = 0; tries < 200 && (pick == c.themeIndex || theme::locked(pick)); tries++)
+                pick = static_cast<int>(rng() % static_cast<unsigned>(n));
             c.themeIndex = pick;
             overlay::toast(std::string("Theme: ") + theme::nameOf(pick), overlay::Info);
         }
@@ -1302,14 +1355,21 @@ void tabThemes() {
     for (int i = 0; i < total; i++) {
         if (i % perRow) ImGui::SameLine();
         ImGui::PushID(i);
-        if (themeCard("##theme", theme::nameOf(i), theme::colorsOf(i), c.themeIndex == i, cw, ch, i)) c.themeIndex = i;
+        if (themeCard("##theme", theme::nameOf(i), theme::colorsOf(i), c.themeIndex == i, cw, ch, i)) {
+            if (theme::locked(i))
+                g_bhPanel = true;  // show the Black Hole box below
+            else
+                c.themeIndex = i;
+        }
         ImGui::PopID();
     }
     ui::note("The colors fade smoothly into the new theme.");
+    if (g_bhPanel || unlock::previewing() || theme::blackHoleIndex() == c.themeIndex) blackHolePanel();
 
     ui::section("Make your own");
     if (ui::button("Copy the current theme into Custom##copytheme", v2(-1.f, 0))) {
         c.custom = theme::target();
+        if (c.custom.patternKind == PatBlackHole && !unlock::blackHole()) c.custom.patternKind = PatStars;
         c.themeIndex = theme::customIndex();
     }
     if (ui::subBegin("##customsub", c.themeIndex == theme::customIndex())) {
@@ -1326,8 +1386,9 @@ void tabThemes() {
         ui::colorEdit("Checkmarks & sliders", &t.accent);
         ui::colorEdit("Text on checkmarks", &t.accentText);
         ui::colorEdit("Boxes", &t.field);
-        int pk = util::clamp(t.patternKind, 0, PatCount - 1);
-        if (ui::combo("Page pattern", &pk, theme::kPatternNames, PatCount)) t.patternKind = pk;
+        int kinds = unlock::blackHole() ? PatCount : PatCount - 1;  // "Black hole" comes with the unlock
+        int pk = util::clamp(t.patternKind, 0, kinds - 1);
+        if (ui::combo("Page pattern", &pk, theme::kPatternNames, kinds)) t.patternKind = pk;
         if (t.patternKind != PatNone) ui::colorEdit("Pattern color", &t.pattern);
         ui::toggle("Neon glow", &t.glow, "Lines glow a little, like neon signs.");
         ui::subEnd();
@@ -1471,6 +1532,8 @@ void drawMenu(float fade, float pop) {
     float stackH = tabH * kTabCount + tabGap * static_cast<float>(kTabCount - 1);
     float ty0 = P0.y + (pageH - stackH) * 0.5f;
     float fs = ImGui::GetFontSize();
+    bool spaceTabs = (T.patternKind == PatBlackHole);  // Black Hole theme: special space buttons
+    ImVec2 pickedA(0, 0), pickedB(0, 0);
     for (int i = 0; i < kTabCount; i++) {
         float y = ty0 + static_cast<float>(i) * (tabH + tabGap);
         ImGui::SetCursorScreenPos(v2(wp.x + 4.f * s, y));
@@ -1495,11 +1558,23 @@ void drawMenu(float fade, float pop) {
         ImVec2 a(x0, y), b(P0.x + 16.f * s, y + tabH);
         Col fill = theme::mix(T.tab, T.tabActive, util::clamp(out * 1.2f, 0.f, 1.f));
         dl->AddRectFilled(v2(a.x + 3.f * s, a.y + 4.f * s), v2(b.x, b.y + 4.f * s), theme::col(T.outline, 0.25f), R * 0.6f);
-        dl->AddRectFilled(a, b, theme::col(fill), R * 0.6f);
+        if (spaceTabs) {
+            float hv = util::clamp(ui::spring(id ^ 0x40B0u, hov ? 1.f : 0.f, 200.f, 16.f), 0.f, 1.f);
+            ui::blackHoleTab(dl, a, b, T, s, now, util::clamp(out, 0.f, 1.f), hv, static_cast<uint32_t>(i), R * 0.6f);
+        } else {
+            dl->AddRectFilled(a, b, theme::col(fill), R * 0.6f);
+        }
         ui::sketchRect(dl, a, b, theme::col(T.outline), OT * 0.85f, R * 0.6f, 0x7AB0u + static_cast<uint32_t>(i));
         float ir = util::minv(7.f * s, tabH * 0.22f);
         ImVec2 ic(a.x + 19.f * s, y + tabH * 0.5f);
-        drawIcon(dl, i, ic, ir * (1.f + 0.12f * util::clamp(out, 0.f, 1.2f)), theme::col(T.tabText), 1.8f * s);
+        if (active) {
+            pickedA = a;
+            pickedB = b;
+        }
+        if (spaceTabs && active)
+            ui::miniHole(dl, ic, ir * 0.62f, T, now);  // the picked button gets its own little black hole
+        else
+            drawIcon(dl, i, ic, ir * (1.f + 0.12f * util::clamp(out, 0.f, 1.2f)), theme::col(T.tabText), 1.8f * s);
         dl->PushClipRect(a, v2(P0.x, b.y), true);
         ui::text(dl, v2(a.x + 34.f * s + out * 3.f * s, y + (tabH - fs) * 0.5f), theme::col(T.tabText), kTabs[i]);
         dl->PopClipRect();
@@ -1520,8 +1595,14 @@ void drawMenu(float fade, float pop) {
     }
     g_markerY = util::maxv(0.f, ui::spring(0x3A3Au, static_cast<float>(g_tab), 180.f, 13.f));
     float my = ty0 + g_markerY * (tabH + tabGap) + tabH * 0.5f;
-    dl->AddCircleFilled(v2(P0.x, my), 6.f * s, theme::col(T.accent));
-    dl->AddCircle(v2(P0.x, my), 6.f * s, theme::col(T.outline), 0, 2.f * s);
+    if (spaceTabs) {
+        // the marker is a little black hole that sucks sparks out of the picked button
+        ui::blackHoleInflow(dl, pickedA, pickedB, v2(P0.x, my), T, s, now);
+        ui::miniHole(dl, v2(P0.x, my), 5.5f * s, T, now);
+    } else {
+        dl->AddCircleFilled(v2(P0.x, my), 6.f * s, theme::col(T.accent));
+        dl->AddCircle(v2(P0.x, my), 6.f * s, theme::col(T.outline), 0, 2.f * s);
+    }
 
     // 4) header: title that "writes itself" + close button
     float titleSize = fs * 1.55f;
@@ -1636,6 +1717,84 @@ void toggle() {
 
 bool isOpen() { return g_open; }
 
+// ---------------------------------------------------------------------------
+//  Pathfinder won: "Do you wanna save this to your library?"
+//  Shows up even when the menu is closed. The level waits until you answer.
+// ---------------------------------------------------------------------------
+bool g_askNaming = false;
+char g_askName[128] = "";
+
+void savePrompt() {
+    if (!predictor::asking()) {
+        g_askNaming = false;
+        return;
+    }
+    auto& c = cfg();
+    auto const& t = theme::live();
+    float s = ui::sc();
+    float gap = ImGui::GetStyle().ItemSpacing.x;
+    auto* vp = ImGui::GetMainViewport();
+    ImVec2 size(470.f * s, 200.f * s);
+    ImGui::SetNextWindowPos(v2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.32f), ImGuiCond_Always, v2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(size);
+    ImGui::SetNextWindowFocus();  // on top of the menu
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, v2(18.f * s, 16.f * s));
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground |
+                             ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
+    ImGui::Begin("##pathfinderask", nullptr, flags);
+    auto* dl = ImGui::GetWindowDrawList();
+    ImVec2 a = ImGui::GetWindowPos(), b(a.x + size.x, a.y + size.y);
+    float R = c.rounding * s;
+    dl->AddRectFilled(v2(a.x + 5.f * s, a.y + 7.f * s), v2(b.x + 5.f * s, b.y + 7.f * s), theme::col(t.outline, 0.35f), R);
+    dl->AddRectFilledMultiColor(a, b, theme::col(t.panel), theme::col(t.panel), theme::col(t.panel2), theme::col(t.panel2));
+    ui::sketchRect(dl, a, b, theme::col(t.outline), c.outline * s * 1.1f, R, 0xA5CEu);
+
+    float fs = ImGui::GetFontSize();
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ui::text(dl, p, theme::col(t.text), "Pathfinder beat the level!", nullptr, fs * 1.35f);
+    ImGui::Dummy(v2(1.f, fs * 1.45f));
+    ImGui::TextUnformatted("Do you wanna save this to your library?");
+    ui::spacing(6);
+
+    float bw = (ImGui::GetContentRegionAvail().x - gap) / 2.f;
+    float bh = ui::rowH() * 1.3f;
+    if (!g_askNaming) {
+        if (ui::button("Yes##pfyes", v2(bw, bh), true)) {
+            g_askNaming = true;
+            std::snprintf(g_askName, sizeof(g_askName), "%s", predictor::defaultName().c_str());
+        }
+        ImGui::SameLine();
+        if (ui::button("No##pfno", v2(bw, bh))) {
+            std::string err;
+            predictor::answer(false, "", err);
+            overlay::toast("Not saved, but the bot is using it now.", overlay::Info);
+        }
+        ImGui::PushStyleColor(ImGuiCol_Text, theme::vec(t.textDim));
+        ImGui::TextUnformatted("Either way, the bot plays the run for you next.");
+        ImGui::PopStyleColor();
+    } else {
+        ui::inputText("Name##pfname", g_askName, sizeof(g_askName), predictor::defaultName().c_str());
+        bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter, false);
+        if (ui::button("Save##pfsave", v2(bw, bh), true) || enter) {
+            std::string name = g_askName[0] ? std::string(g_askName) : predictor::defaultName();
+            std::string err;
+            if (predictor::answer(true, name, err)) {
+                g_macrosDirty = true;
+                std::snprintf(c.macroName, sizeof(c.macroName), "%s", util::safeFileName(name).c_str());
+                std::snprintf(c.predictName, sizeof(c.predictName), "%s", name.c_str());
+                overlay::toast("Saved to your library! It's equipped and playing.", overlay::Good);
+            } else {
+                overlay::toast(err, overlay::Bad);
+            }
+        }
+        ImGui::SameLine();
+        if (ui::button("Back##pfback", v2(bw, bh))) g_askNaming = false;
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
+
 void draw() {
     auto& io = ImGui::GetIO();
     float dt = io.DeltaTime;
@@ -1644,6 +1803,7 @@ void draw() {
     theme::applyStyle();
 
     overlay::draw(dt);
+    savePrompt();
 
     // fade: quick and simple. pop: a bouncy spring that overshoots a little.
     float target = g_open ? 1.f : 0.f;
@@ -1654,7 +1814,7 @@ void draw() {
     float pop = ui::spring(kOpenSpring, target, 170.f, 12.f);
 
     bool inLevel = hacks::playLayer() != nullptr;
-    io.MouseDrawCursor = g_openT > 0.f && inLevel && cfg().softCursor;
+    io.MouseDrawCursor = (g_openT > 0.f || predictor::asking()) && inLevel && cfg().softCursor;
     if (g_openT <= 0.f) return;
 
     drawMenu(g_openT, g_open ? pop : util::maxv(pop, 0.6f));

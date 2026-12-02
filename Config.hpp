@@ -14,7 +14,7 @@ inline Col rgb(int r, int g, int b, float a = 1.f) {
 }
 
 // Page patterns
-enum Pattern { PatNone = 0, PatRuled, PatGrid, PatDots, PatHatch, PatStars, PatScan, PatHalftone, PatCount };
+enum Pattern { PatNone = 0, PatRuled, PatGrid, PatDots, PatHatch, PatStars, PatScan, PatHalftone, PatBlackHole, PatCount };
 
 struct ThemeColors {
     Col panel;       // notebook page (top)
@@ -62,6 +62,7 @@ struct MenuConfig {
     float uiScale = 1.0f;
     float animSpeed = 1.0f;
     int themeIndex = 0;
+    int themePresets = 0;       // how many themes there were when saved (keeps "Custom" picked when new themes come)
     int fontIndex = 1;
     bool sketchy = true;
     float sketchAmount = 1.0f;  // how wobbly the pencil lines are
@@ -78,6 +79,8 @@ struct MenuConfig {
     bool softCursor = true;
     bool toasts = true;
     ThemeColors custom = sketchColors();
+    char bhKey[96] = "";       // Black Hole theme: the code from the sketch Discord
+    char bhProof[24] = "";     // Black Hole theme: saved once the code was right
 
     // ---- bot --------------------------------------------------------------
     int botMode = 1;  // 0 = macro (clicks only), 1 = replay (clicks + frame fixes)

@@ -137,7 +137,8 @@ class $modify(SKPlayLayer, PlayLayer) {
 
 class $modify(SKGameLayer, GJBaseGameLayer) {
     void handleButton(bool down, int button, bool isPlayer1) {
-        if (predictor::active() && !bot::injecting()) return;  // the Predict bot is driving
+        if (predictor::active() && !bot::injecting()) return;  // the Pathfinder bot is driving
+        if (predictor::asking() && !bot::injecting()) return;  // answering "save it?" - don't jump
         auto pl = hacks::asPlay(this);
         if (!bot::injecting() && pl) {
             if (bot::blocksUser()) return;  // the macro is driving
@@ -172,7 +173,9 @@ class $modify(SKGameLayer, GJBaseGameLayer) {
     }
 
     void update(float dt) {
-        // Predict: the bot runs the level itself, one tick at a time.
+        // Pathfinder won and is asking "save it?": the level waits at the start.
+        if (predictor::asking() && hacks::asPlay(this)) return;
+        // Pathfinder: the bot runs the level itself, one tick at a time.
         if (predictor::active()) {
             if (auto pl = hacks::asPlay(this)) {
                 predictor::frame(pl, dt, [this](float d) { GJBaseGameLayer::update(d); });

@@ -237,7 +237,7 @@ void drawInputs(ImDrawList* dl, ImVec2 o, ImVec2 sz) {
     }
 }
 
-// The "Predict is thinking" card at the top of the screen.
+// The "Pathfinder is thinking" card at the top of the screen.
 void drawPredict(ImDrawList* dl, ImVec2 o, ImVec2 sz) {
     if (!predictor::active()) return;
     auto const& t = theme::live();
@@ -249,7 +249,7 @@ void drawPredict(ImDrawList* dl, ImVec2 o, ImVec2 sz) {
     ui::sketchRect(dl, a, b, theme::col(t.outline), 3.f, 12.f, 0x9AED1C7u);
     float time = static_cast<float>(ImGui::GetTime());
     bool checking = predictor::phase() == predict::Phase::Verifying;
-    std::string title = checking ? "Predict: double-checking" : "Predict is thinking";
+    std::string title = checking ? "Pathfinder: double-checking" : "Pathfinder is thinking";
     int dots = static_cast<int>(time * 3.f) % 4;
     title.append(static_cast<size_t>(dots), '.');
     ui::text(dl, ImVec2(a.x + 18, a.y + 10), theme::col(t.text), title.c_str(), nullptr, 20.f);

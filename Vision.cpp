@@ -119,6 +119,8 @@ bool makeProgram(Prog& p, char const* frag, std::initializer_list<char const*> u
         char log[1024] = {};
         glGetProgramInfoLog(p.id, sizeof(log) - 1, nullptr, log);
         g.err = std::string("shader didn't link: ") + log;
+        glDeleteProgram(p.id);
+        p.id = 0;
         return false;
     }
     int i = 0;

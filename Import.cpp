@@ -121,6 +121,12 @@ std::vector<Found> found() {
 
 bool load(std::string const& path, std::string& summary, std::string& err) {
     auto p = util::u8path(path);
+    std::error_code sec;
+    auto bytes = std::filesystem::file_size(p, sec);
+    if (!sec && bytes > (static_cast<uintmax_t>(256) << 20)) {
+        err = "That file is way too big to be a macro.";
+        return false;
+    }
     std::ifstream in(p, std::ios::binary);
     if (!in) {
         err = "Couldn't open that file.";

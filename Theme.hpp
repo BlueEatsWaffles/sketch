@@ -10,12 +10,16 @@ namespace theme {
 struct Preset {
     char const* name;
     ThemeColors c;
+    bool paid = false;  // needs the Black Hole unlock
 };
 
 extern char const* const kPatternNames[PatCount];  // names of the page patterns
 
 std::vector<Preset> const& presets();
 int customIndex();                // index of the "Custom" theme
+int blackHoleIndex();             // index of the Black Hole theme
+bool locked(int index);           // a paid theme that isn't unlocked yet
+bool patternAllowed(int kind);    // the Black Hole pattern needs the unlock too
 char const* nameOf(int index);
 ThemeColors const& colorsOf(int index);
 ThemeColors const& target();      // the theme we are fading towards

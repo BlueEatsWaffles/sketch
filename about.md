@@ -5,8 +5,8 @@ by **BlueEatsWaffles**
 A hand-drawn, notebook-style mod menu. Press **Tab** to open it (change the key in this mod's settings).
 
 - **Sketch Vision**: the whole game looks hand-drawn in a notebook (pencil lines, colored pencil, lined paper)
-- **Predict**: a bot that beats the level by itself, on normal and 2-player levels (early / normal / late clicks,
-  smart backtracking, practice mode, no speedhack). Save the run as a macro, to Downloads, or to your own folder
+- **Pathfinder**: a bot that beats the level by itself, on normal and 2-player levels (early / normal / late clicks,
+  smart backtracking, wave and spam parts, wrong-turn recovery, practice mode, no speedhack). Save the run as a macro, to Downloads, or to your own folder
 - **Bot**: macro bot and replay bot (with frame fixes), macro library, frame stepper
 - **Plays other bots' macros**: Eclipse, Mega Hack, xdBot, zBot, Prism, yBot 2, ToastyReplay
 - **Video Maker**: FFmpeg renderer (best quality + music) or Built-in renderer (fast, nothing to install),
@@ -18,6 +18,7 @@ A hand-drawn, notebook-style mod menu. Press **Tab** to open it (change the key 
 - **Speedhack**, slow motion key, FPS unlock, lock delta
 - **Noclip**, safe mode, respawn options, jump hack, auto clicker and more
 - **Labels**: FPS, CPS, FPS graph, input display, noclip accuracy, deaths, clock, cheat indicator...
-- **Themes**: 29 themes plus your own, page patterns, neon glow, pencil sketch look and bouncy animations
+- **Themes**: 30 themes plus your own, page patterns, neon glow, pencil sketch look and bouncy animations
+- **Black Hole theme**: an animated black hole on your menu page. Free with the code from the sketch Discord.
 
 FFmpeg renderer: install FFmpeg (free) and the menu's Setup report will find it.

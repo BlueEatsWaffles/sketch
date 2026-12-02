@@ -1,4 +1,5 @@
 #include "Ui.hpp"
+#include "BlackHole.hpp"
 #include "Theme.hpp"
 #include "Util.hpp"
 
@@ -358,6 +359,17 @@ void drawPattern(ImDrawList* dl, ImVec2 a, ImVec2 b, ThemeColors const& t, float
             float band = std::fmod(time * 70.f * k, h + 80.f * k) - 40.f * k;
             dl->AddRectFilledMultiColor(ImVec2(a.x, a.y + band), ImVec2(b.x, a.y + band + 40.f * k), withAlpha(col, 0.f),
                                         withAlpha(col, 0.f), withAlpha(col, 1.f), withAlpha(col, 1.f));
+            break;
+        }
+        case PatBlackHole: {
+            // the mouse tilts the disk and shifts the stars a little (feels 3D)
+            ImVec2 mp = ImGui::GetIO().MousePos;
+            ImVec2 look(0.f, 0.f);
+            if (mp.x > -1e30f && w > 1.f && h > 1.f) {
+                look.x = util::clamp((mp.x - (a.x + b.x) * 0.5f) / (w * 0.5f), -1.f, 1.f);
+                look.y = util::clamp((mp.y - (a.y + b.y) * 0.5f) / (h * 0.5f), -1.f, 1.f);
+            }
+            blackHole(dl, a, b, t, k, time, t.pattern.a * ImGui::GetStyle().Alpha, look);
             break;
         }
         case PatHalftone: {

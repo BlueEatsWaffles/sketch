@@ -111,7 +111,8 @@ float best() { return g_best; }
 
 float noclipAccuracy() {
     if (g_totalTicks <= 0) return 100.f;
-    return 100.f * (1.f - static_cast<float>(g_hitTicks) / static_cast<float>(g_totalTicks));
+    float acc = 100.f * (1.f - static_cast<float>(g_hitTicks) / static_cast<float>(g_totalTicks));
+    return util::clamp(acc, 0.f, 100.f);
 }
 
 int noclipDeaths() { return g_noclipDeaths; }

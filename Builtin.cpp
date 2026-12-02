@@ -107,6 +107,11 @@ bool Encoder::open(std::string const& pathUtf8, int width, int height, int fps, 
     // what we want out: H.264 video
     IMFMediaType* out = nullptr;
     MFCreateMediaType(&out);
+    if (!out) {
+        err = "Windows' video encoder isn't available on this PC. Use the FFmpeg renderer.";
+        close();
+        return false;
+    }
     out->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
     out->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264);
     out->SetUINT32(MF_MT_AVG_BITRATE, bitrate);
@@ -125,6 +130,11 @@ bool Encoder::open(std::string const& pathUtf8, int width, int height, int fps, 
     // what we put in: plain BGRA pictures, top row first
     IMFMediaType* in = nullptr;
     MFCreateMediaType(&in);
+    if (!in) {
+        err = "Windows' video encoder isn't available on this PC. Use the FFmpeg renderer.";
+        close();
+        return false;
+    }
     in->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
     in->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
     in->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);

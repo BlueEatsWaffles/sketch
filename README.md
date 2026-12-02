@@ -24,10 +24,13 @@ The Video Maker and the screenshot key keep the hand-drawn look too.
 Set a key to flip it on and off. It only changes the look, so it doesn't touch safe mode.
 The Sketch menu itself stays normal on top.
 
-**Predict** (new tab): press **Predict this level!** and a bot plays the level all by itself.
+**Pathfinder** (was called Predict): press **Find the path!** and a bot finds a way through the level by itself.
 It restarts the level, turns on practice mode (so nothing is saved), and never uses speedhack.
-It tries, dies, goes back a bit (backtracking) and tries again until it wins. Then it plays the whole
-run again from 0% to double-check it really works.
+It tries, dies, goes back a bit (backtracking) and tries again until it wins. In spam parts (wave, fast clicks)
+it takes the click that gets the furthest and fixes the next obstacle next. If it took a wrong turn (like
+the wrong way at a fork) it goes back further and tries a different path. Then it plays the whole
+run again from 0% to double-check it really works, and asks **"Do you wanna save this to your library?"**
+Yes = name it and it's saved and equipped. No = not saved, but the bot still uses it. Either way it plays the run.
 - **How should it click?** Early (as soon as it safely can), Normal (in the middle, safest) or Late (last moment).
 - **Smarts**: look-ahead after a click, double-check from the start, show the bot thinking, thinking speed.
 - **Save the run**: save it as a macro (Bot tab list), save it to your **Downloads**, or type your own folder.
@@ -91,12 +94,16 @@ attempt time, time played, jumps, clock, speed, bot status, player position, **F
 **Extra**: no screen fade, unlock all icons & colors, **mute when you click away**, **screenshots** (F9, game only,
 no menu), restart key, practice key, menu key, popups on/off.
 
-**Themes**: 29 themes plus Custom: Sketch (your drawing), Paper, Midnight, Toast, Mint, Bubblegum, Neon, Lava,
+**Themes**: 30 themes plus Custom: Sketch (your drawing), Paper, Midnight, Toast, Mint, Bubblegum, Neon, Lava,
 Ocean, Blueprint, Chalkboard, Graph Paper, Sticky Note, Cardboard, Sakura, Matcha, Grape Soda, Sunset, Arctic,
-Forest, Terminal, Vaporwave, Coffee, Bumblebee, Comic, Galaxy, Ink, Lavender, Rose Gold.
+Forest, Terminal, Vaporwave, Coffee, Bumblebee, Comic, Galaxy, Ink, Lavender, Rose Gold, and **Black Hole**.
 Many have page patterns (lined paper, grid, dots, pencil hatching, twinkling stars, scanlines, comic dots),
 color fades, and some glow like neon. **Surprise me!** picks a random one.
 The Custom theme lets you pick every color, the pattern and the glow.
+
+**Black Hole** (free, with a code from the sketch Discord): a real animated black hole on your menu page - stars
+fall in and stretch, the disk spins, light bends over the top and comets get eaten with a flash. Click its card to
+try it for 15 seconds, then tap **Join the Discord**, grab the Black Hole code there and type it in.
 
 **Look**: hand-drawn pencil lines (with a **Sketchiness** slider), double pencil lines, wiggly "cartoon boil",
 paint blob with pencil shading, tape on the corners, little doodles, marker thickness, round corners, 5 fonts.
@@ -112,7 +119,7 @@ squish, theme cards pop in, themes fade into each other. **Bounciness** slider: 
 You need a free GitHub account. GitHub's computers build the mod for you.
 There are **no folders** to upload, just files.
 
-1. Unzip the zip I sent (for example `sketch-v1.2.12.zip`).
+1. Unzip the zip I sent (for example `sketch v1.40.zip`).
 2. On github.com, tap **+** (top right), then **New repository**. Name it `sketchbook-menu`,
    tick **Add a README file**, and tap **Create repository**.
 3. Tap **Add file**, then **Upload files**. Pick **all the files** from the unzipped folder
@@ -172,7 +179,7 @@ For builds that never change, replace `#geode` in `CMakeLists.txt` with a commit
   are not saved while they're on. The dot in the corner shows green (legit), yellow (cheats, safe) or red.
 - Labels and the menu are not recorded in videos. Only the game is.
 - Settings save by themselves to the mod's save folder (`config.txt`). Macros go in `macros\`, videos in `renders\`.
-- Predict's thinking was tested on a pretend game (including 2-player and long levels), not inside real
-  Geometry Dash yet. It always double-checks its run from the start before saying it won.
+- Pathfinder's thinking was tested on a pretend game (2-player, long levels, wave spam, fast clicks and
+  forks with a dead end), not inside real Geometry Dash yet. It always double-checks its run from the start before saying it won.
 - This was written and checked with a compiler, but not yet run inside Geometry Dash.
   If something acts weird in game, tell me what happened and I'll fix it.

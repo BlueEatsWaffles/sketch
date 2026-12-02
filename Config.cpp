@@ -1,5 +1,7 @@
 #include "Config.hpp"
 #include "Paths.hpp"
+#include "Theme.hpp"
+#include "UnlockCore.hpp"
 #include "Util.hpp"
 
 #include <Geode/Geode.hpp>
@@ -42,7 +44,7 @@ template <class V>
 void visitAll(MenuConfig& c, V& v) {
 #define F(x) v(std::string(#x), c.x)
     // menu
-    F(menuKey); F(uiScale); F(animSpeed); F(themeIndex); F(fontIndex); F(sketchy); F(sketchAmount); F(doubleLines); F(lineBoil);
+    F(menuKey); F(uiScale); F(animSpeed); F(themeIndex); F(themePresets); F(bhKey); F(bhProof); F(fontIndex); F(sketchy); F(sketchAmount); F(doubleLines); F(lineBoil);
     F(paintBlob); F(pencilShading); F(tape); F(doodles); F(bounce); F(cascade); F(outline); F(rounding); F(softCursor); F(toasts);
     // bot
     F(botMode); F(fixInterval); F(blockInputOnPlay); F(autoStopAtEnd); F(macroName); F(importOffset); F(importDir); F(frameStepper);
@@ -200,6 +202,16 @@ void sanitize(MenuConfig& c) {
     c.slowmoSpeed = clamp(c.slowmoSpeed, 0.05f, 1.f);
     c.inputScale = clamp(c.inputScale, 0.5f, 2.5f);
     c.custom.patternKind = clamp(c.custom.patternKind, 0, static_cast<int>(PatCount) - 1);
+    bool bhOwned = unlockcore::isUnlocked(c.bhKey, c.bhProof);
+    if (c.custom.patternKind == PatBlackHole && !bhOwned) c.custom.patternKind = PatStars;
+    // themes: when a new one is added, "Custom" moves one place down - keep it picked
+    int n = theme::customIndex();
+    if (c.themePresets > 0 && c.themePresets < n && c.themeIndex == c.themePresets) c.themeIndex = n;
+    c.themeIndex = clamp(c.themeIndex, 0, n);
+    if (theme::locked(c.themeIndex)) c.themeIndex = 0;
+    c.themePresets = n;
+    c.fontIndex = clamp(c.fontIndex, 0, 4);
+    if (c.menuKey < 8 || c.menuKey > 254) c.menuKey = 0x09;  // a broken menu key would lock you out: back to Tab
     c.rBQuality = clamp(c.rBQuality, 0, 2);
     c.rBFpsIdx = clamp(c.rBFpsIdx, 0, 4);
     c.rResIdx = clamp(c.rResIdx, 0, 6);
@@ -235,6 +247,7 @@ void loadConfig() {
         return;
     }
     Reader r;
+    cfg().themePresets = 29;  // config files from before v1.3.3 had 29 themes
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();

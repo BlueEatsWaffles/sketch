@@ -21,19 +21,44 @@ namespace {
 bool g_restoring = false;
 constexpr uint32_t kPending = std::numeric_limits<uint32_t>::max();
 
-// One saved spot: the game's own practice checkpoint plus a few numbers the
+// A click the player "remembers" for a moment (orbs, landing). Checkpoints
+// don't keep it, so it's saved and put back by hand.
+struct JumpBuffer {
+    bool jump = false;
+    bool was = false;
+    int state = 0;
+};
+
+JumpBuffer grabBuffer(PlayerObject* p) {
+    JumpBuffer b;
+    if (!p) return b;
+    b.jump = p->m_jumpBuffered;
+    b.was = p->m_wasJumpBuffered;
+    b.state = static_cast<int>(p->m_stateJumpBuffered);
+    return b;
+}
+
+void putBuffer(PlayerObject* p, JumpBuffer const& b) {
+    if (!p) return;
+    p->m_jumpBuffered = b.jump;
+    p->m_wasJumpBuffered = b.was;
+    p->m_stateJumpBuffered = static_cast<decltype(p->m_stateJumpBuffered)>(b.state);
+}
+
+// One saved spot: the game's own practice checkpoint plus a few things the
 // checkpoint doesn't keep.
 struct Slot {
     CheckpointObject* cp = nullptr;
     double extraDelta = 0.0;
     uint64_t seed = 0;
+    JumpBuffer buf1, buf2;
     // where the players were, to check that going back really worked
     float x1 = 0.f, y1 = 0.f, x2 = 0.f, y2 = 0.f;
 };
 
 // Shown when the game won't let Predict go back to its checkpoints.
 constexpr char const* kBrokenMsg =
-    "Predict couldn't go back to a checkpoint in this version of the game, so it stopped.";
+    "Pathfinder couldn't go back to a checkpoint in this version of the game, so it stopped.";
 
 // ---------------------------------------------------------------------------
 //  Geometry Dash as the planner's "game"
@@ -71,7 +96,7 @@ public:
         // 2.209 also keeps checkpoints in a list (for platformer saves). Ours
         // are private, so take them back out or thousands of them pile up.
         if (dict && dict->count() > before) forget(dict, cp);
-        Slot s{cp, pl->m_extraDelta, pl->m_randomSeed};
+        Slot s{cp, pl->m_extraDelta, pl->m_randomSeed, grabBuffer(pl->m_player1), grabBuffer(pl->m_player2)};
         if (pl->m_player1) {
             s.x1 = pl->m_player1->getPositionX();
             s.y1 = pl->m_player1->getPositionY();
@@ -128,10 +153,19 @@ public:
 
     // After a load: the game remembers held buttons across checkpoints, so let
     // go of them for real, and make sure the very next update moves 1 tick.
-    void settle(double extraDelta, uint64_t seed) {
-        bot::inject(pl, false, 1, true);
-        bot::inject(pl, false, 1, false);
-        pl->m_queuedButtons.clear();
+    // (Button presses only go into a waiting list that the next tick reads. The
+    // old version put a "let go" in that list and then emptied the list, so the
+    // button stayed held after every try that ended holding it: the cube kept
+    // jumping and every test after that was wrong.)
+    void settle(double extraDelta, uint64_t seed, JumpBuffer const& b1, JumpBuffer const& b2) {
+        pl->m_queuedButtons.clear();  // leftovers from the try that just ended
+        for (PlayerObject* p : {pl->m_player1, pl->m_player2}) {
+            if (!p) continue;
+            p->releaseButton(PlayerButton::Jump);  // right now, not on the next tick
+            p->m_holdingButtons[static_cast<int>(PlayerButton::Jump)] = false;
+        }
+        putBuffer(pl->m_player1, b1);  // and no clicks "remembered" from that try
+        putBuffer(pl->m_player2, b2);
         pl->m_resumeTimer = 0;
         pl->m_extraDelta = extraDelta;
         pl->m_randomSeed = seed;
@@ -147,7 +181,7 @@ public:
         Slot const& s = slots[static_cast<size_t>(h)];
         if (!s.cp) return false;
         loadCheckpoint(s.cp);
-        settle(s.extraDelta, s.seed);
+        settle(s.extraDelta, s.seed, s.buf1, s.buf2);
         releaseLater();
         if (!landedOn(s)) {
             broken = true;
@@ -291,7 +325,7 @@ public:
             startSeed = pl->m_randomSeed;
             haveStartSeed = true;
         }
-        settle(0.0, startSeed);
+        settle(0.0, startSeed, JumpBuffer{}, JumpBuffer{});
     }
 
     float percent() override { return pl ? pl->getCurrentPercent() : 0.f; }
@@ -328,6 +362,7 @@ struct State {
     std::chrono::steady_clock::time_point started;
     double finishedAfter = 0.0;
     bool hasResult = false;
+    bool asking = false;      // waiting for "save it to your library?"
     bool resultTwoPlayer = false;
     bot::Macro result;
     std::string resultLevel;
@@ -382,11 +417,11 @@ bool twoPlayer() { return g.active ? g.sim.nPlayers > 1 : g.resultTwoPlayer; }
 bool start(PlayLayer* pl) {
     if (g.active) return true;
     if (!pl) {
-        overlay::toast("Open a level first, then press Predict.", overlay::Warn);
+        overlay::toast("Open a level first, then press Find the path!", overlay::Warn);
         return false;
     }
     if (pl->m_isPlatformer || (pl->m_levelSettings && pl->m_levelSettings->m_platformerMode)) {
-        overlay::toast("Platformer levels aren't supported by Predict yet.", overlay::Warn);
+        overlay::toast("Platformer levels aren't supported by Pathfinder yet.", overlay::Warn);
         return false;
     }
     if (bot::state() != bot::State::Idle) bot::stop();
@@ -401,7 +436,7 @@ bool start(PlayLayer* pl) {
     s.verify = c.predictVerify;
     s.snapEvery = 16;
     s.maxSnaps = 300;
-    s.stuckSteps = 3'000'000;
+    s.stuckSteps = 8'000'000;  // extreme demons: give it time before thinking harder / giving up
 
     g = State{};
     g.pl = pl;
@@ -426,8 +461,8 @@ bool start(PlayLayer* pl) {
     g.started = std::chrono::steady_clock::now();
     g.active = true;
     g.waiting = true;  // the planner starts on the next game update
-    overlay::toast(g.sim.nPlayers > 1 ? "Predicting a 2-player level... the bot is figuring it out."
-                                      : "Predicting... the bot is figuring out the level.",
+    overlay::toast(g.sim.nPlayers > 1 ? "Pathfinder is finding a way through this 2-player level..."
+                                      : "Pathfinder is finding a way through the level...",
                    overlay::Info);
     return true;
 }
@@ -436,10 +471,14 @@ void stop(bool restartLevel) {
     if (!g.active) return;
     g.planner.stop();
     finish(restartLevel);
-    overlay::toast("Predict stopped.", overlay::Info);
+    overlay::toast("Pathfinder stopped.", overlay::Info);
 }
 
 void onQuit() {
+    if (g.asking) {  // left without answering: keep the run in the bot so it isn't lost
+        g.asking = false;
+        bot::loadImported(g.result);
+    }
     if (!g.active) return;
     g.planner.stop();
     finish(false);  // puts your attempts back and lets go of every checkpoint
@@ -496,7 +535,8 @@ void frame(PlayLayer* pl, float realDt, std::function<void(float)> const& update
         finish(true);
         if (g.hasResult) {
             std::snprintf(cfg().predictName, sizeof(cfg().predictName), "%s", defaultName().c_str());
-            overlay::toast("Predict beat the level! Save it or press Watch it.", overlay::Good);
+            g.asking = true;  // the menu asks "save it to your library?" while the level waits
+            overlay::toast("Pathfinder beat the level!", overlay::Good);
         } else {
             overlay::toast("The level needs no clicks at all!", overlay::Good);
         }
@@ -548,7 +588,7 @@ float percentDone() {
 bool hasResult() { return g.hasResult; }
 bot::Macro const& result() { return g.result; }
 std::string levelName() { return g.resultLevel; }
-std::string defaultName() { return g.resultLevel + " - bot"; }
+std::string defaultName() { return g.resultLevel + " - pathfinder"; }
 
 bool watch() {
     if (!g.hasResult) return false;
@@ -557,9 +597,19 @@ bool watch() {
     return true;
 }
 
+bool asking() { return g.asking; }
+
+bool answer(bool save, std::string const& name, std::string& err) {
+    if (!g.asking) return true;
+    if (save && !saveToLibrary(name, err)) return false;
+    g.asking = false;
+    watch();  // into the bot ("equipped") and plays it from the start
+    return true;
+}
+
 bool saveToLibrary(std::string const& name, std::string& err) {
     if (!g.hasResult) {
-        err = "Nothing to save yet - press Predict first.";
+        err = "Nothing to save yet - press Find the path! first.";
         return false;
     }
     std::string n = name.empty() ? defaultName() : name;
@@ -568,7 +618,7 @@ bool saveToLibrary(std::string const& name, std::string& err) {
 
 bool saveToFolder(std::string const& folder, std::string const& name, int format, std::string& savedPath, std::string& err) {
     if (!g.hasResult) {
-        err = "Nothing to save yet - press Predict first.";
+        err = "Nothing to save yet - press Find the path! first.";
         return false;
     }
     if (folder.empty()) {
@@ -590,7 +640,7 @@ bool saveToFolder(std::string const& folder, std::string const& name, int format
     clicks.reserve(g.result.inputs.size());
     for (auto const& i : g.result.inputs) clicks.push_back({i.frame, i.button, i.p1, i.down});
     double duration = g.result.inputs.empty() ? 0.0 : g.result.inputs.back().frame / 240.0;
-    auto bytes = importer::writeGdr(clicks, g.resultLevel, "sketch Predict", duration);
+    auto bytes = importer::writeGdr(clicks, g.resultLevel, "sketch Pathfinder", duration);
     auto path = dir / util::u8path(n + ".gdr");
     std::ofstream o(path, std::ios::binary | std::ios::trunc);
     if (!o) {

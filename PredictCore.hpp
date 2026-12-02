@@ -53,9 +53,10 @@ struct Settings {
     int snapEvery = 16;     // save a checkpoint every N ticks
     int maxSnaps = 320;     // keep at most this many checkpoints
     int maxOptions = 8;     // backup timings kept per click
-    int maxRepairs = 8;     // how many times the double-check may repair the run
-    int harder = 2;         // how many times it may "think harder" before giving up
-    long long maxSteps = 80'000'000;  // give up after this many simulated ticks
+    int maxRepairs = 40;    // how many times the double-check may repair the run
+    int harder = 4;         // how many times it may "think harder" before giving up
+    int tightWindow = 64;   // spam parts: how far back to look for a click that gets further (ticks)
+    long long maxSteps = 1'500'000'000;  // give up after this many simulated ticks (very long levels need lots)
     long long stuckSteps = 4'000'000; // think harder / give up after this many ticks without progress
     bool verify = true;     // double-check from the start
 };
@@ -129,12 +130,15 @@ private:
 
     // search
     void expand();
-    RunResult test(std::vector<Toggle> const& toggles, uint32_t mustPass);
-    bool tryToggle(uint32_t t, int player, uint32_t death);
-    bool searchWindow(int player, uint32_t death, int64_t lo);
+    RunResult test(std::vector<Toggle> const& toggles, uint32_t mustPass, int margin);
+    bool tryToggle(uint32_t t, int player, uint32_t death, int margin);
+    bool searchWindow(int player, uint32_t death, int64_t lo, int margin);
+    bool searchFarthest(int player, uint32_t death, int64_t lo);
     void pushChoice(std::vector<uint32_t> const& window, int player);
+    void pushOrdered(std::vector<uint32_t> const& options, int player);
     bool rescuePairs(int player, uint32_t death, int64_t lo);
     bool backtrack();
+    bool backtrackSmart();
     bool thinkHarder();
     void beginVerify();
     void verifyChunk(long long budget);
@@ -158,6 +162,13 @@ private:
     bool m_exact = false;           // don't trust checkpoints after this tick (they were wrong before)
     uint32_t m_exactBase = 0;
     uint32_t m_farthest = 0;        // farthest frontier reached
+    long long m_failsSinceProgress = 0;  // dead ends since it last got further
+    int m_jumpLevel = 0;            // how far back the next "jump back" goes (2, 4, 8... decisions)
+    uint32_t m_rng = 0x9E3779B9u;   // for mixing up equally good timings after a wrong turn
+    uint32_t m_detourDist = 4;      // the next detour click goes this many ticks before the stuck spot
+    int m_wild = 0;                 // right after a detour: this many decisions pick timings in random order
+    uint32_t rnd();
+    bool exploring() const { return m_jumpLevel > 0; }
     long long m_farthestAt = 0;     // step count when it was reached
     uint32_t m_vTick = 0;
     size_t m_vEvent = 0;

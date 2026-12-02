@@ -27,6 +27,11 @@ void Planner::start(Sim* sim, Settings const& s) {
     m_stats = Stats{};
     m_farthest = 0;
     m_farthestAt = 0;
+    m_failsSinceProgress = 0;
+    m_jumpLevel = 0;
+    m_detourDist = 4;
+    m_wild = 0;
+    m_rng = 0x9E3779B9u;
     m_winTick = 0;
     m_exact = false;
     m_exactBase = 0;
@@ -199,32 +204,32 @@ Planner::RunResult Planner::runTo(uint32_t fromTick, uint32_t untilTick, std::ve
 // ---------------------------------------------------------------------------
 
 // Tries extra toggles (sorted) from the committed path; survives = gets past `mustPass` + margin.
-Planner::RunResult Planner::test(std::vector<Toggle> const& toggles, uint32_t mustPass) {
+Planner::RunResult Planner::test(std::vector<Toggle> const& toggles, uint32_t mustPass, int margin) {
     if (!gotoTick(toggles.front().tick)) return {Run::Broken, toggles.front().tick};
-    return runTo(toggles.front().tick, mustPass + static_cast<uint32_t>(m_set.margin) + 1, toggles, false);
+    return runTo(toggles.front().tick, mustPass + static_cast<uint32_t>(margin) + 1, toggles, false);
 }
 
-bool Planner::tryToggle(uint32_t t, int player, uint32_t death) {
-    RunResult r = test({Toggle{t, false, static_cast<uint8_t>(player)}}, death);
+bool Planner::tryToggle(uint32_t t, int player, uint32_t death, int margin) {
+    RunResult r = test({Toggle{t, false, static_cast<uint8_t>(player)}}, death, margin);
     return r.kind == Run::Survived || r.kind == Run::Won;
 }
 
 // Looks for a working click/release of `player` before `death`. Pushes a choice if found.
-bool Planner::searchWindow(int player, uint32_t death, int64_t lo) {
+bool Planner::searchWindow(int player, uint32_t death, int64_t lo, int margin) {
     // Latest timing that works: check every 2nd tick first (half the tries),
     // then fill in the ticks that were skipped.
     int64_t latest = -1;
     for (int64_t t = death; t >= lo; t -= 2) {
-        if (tryToggle(static_cast<uint32_t>(t), player, death)) {
+        if (tryToggle(static_cast<uint32_t>(t), player, death, margin)) {
             latest = t;
             break;
         }
     }
     if (latest >= 0) {
-        if (latest + 1 <= i64(death) && tryToggle(static_cast<uint32_t>(latest + 1), player, death)) latest++;
+        if (latest + 1 <= i64(death) && tryToggle(static_cast<uint32_t>(latest + 1), player, death, margin)) latest++;
     } else {
         for (int64_t t = i64(death) - 1; t >= lo; t -= 2) {
-            if (tryToggle(static_cast<uint32_t>(t), player, death)) {
+            if (tryToggle(static_cast<uint32_t>(t), player, death, margin)) {
                 latest = t;
                 break;
             }
@@ -236,7 +241,7 @@ bool Planner::searchWindow(int player, uint32_t death, int64_t lo) {
     int64_t good = latest, bad = lo - 1;
     for (int64_t stepBack = 1; good - stepBack >= lo; stepBack *= 2) {
         int64_t t = good - stepBack;
-        if (tryToggle(static_cast<uint32_t>(t), player, death)) {
+        if (tryToggle(static_cast<uint32_t>(t), player, death, margin)) {
             good = t;
         } else {
             bad = t;
@@ -246,7 +251,7 @@ bool Planner::searchWindow(int player, uint32_t death, int64_t lo) {
     }
     while (bad + 1 < good) {
         int64_t mid = (bad + good) / 2;
-        if (tryToggle(static_cast<uint32_t>(mid), player, death)) good = mid;
+        if (tryToggle(static_cast<uint32_t>(mid), player, death, margin)) good = mid;
         else bad = mid;
     }
     std::vector<uint32_t> window;
@@ -264,7 +269,7 @@ bool Planner::rescuePairs(int player, uint32_t death, int64_t lo) {
     uint8_t pl = static_cast<uint8_t>(player);
     for (int64_t t = death; t >= lo && tried < 36 && static_cast<int>(firsts.size()) < m_set.maxOptions; t -= 4, tried++) {
         uint32_t ut = static_cast<uint32_t>(t);
-        RunResult r1 = test({Toggle{ut, false, pl}}, death);
+        RunResult r1 = test({Toggle{ut, false, pl}}, death, m_set.margin);
         if (r1.kind == Run::Survived || r1.kind == Run::Won) {
             firsts.push_back(ut);
             continue;
@@ -282,7 +287,7 @@ bool Planner::rescuePairs(int player, uint32_t death, int64_t lo) {
             int64_t stop = q == player ? t : t - 1;  // the same player can't toggle twice in one tick
             int tried2 = 0;
             for (int64_t t2 = d1; t2 > stop && tried2 < 48; t2--, tried2++) {
-                RunResult r2 = test({Toggle{ut, false, pl}, Toggle{static_cast<uint32_t>(t2), false, static_cast<uint8_t>(q)}}, pass);
+                RunResult r2 = test({Toggle{ut, false, pl}, Toggle{static_cast<uint32_t>(t2), false, static_cast<uint8_t>(q)}}, pass, m_set.margin);
                 if (r2.kind == Run::Survived || r2.kind == Run::Won) {
                     found = true;
                     break;
@@ -294,6 +299,56 @@ bool Planner::rescuePairs(int player, uint32_t death, int64_t lo) {
     if (firsts.empty()) return false;
     std::sort(firsts.begin(), firsts.end());
     pushChoice(firsts, player);
+    return true;
+}
+
+// Spam parts (wave, fast clicks): no click survives long on its own, because the
+// next obstacle needs another click right away. So find the clicks that get the
+// furthest past this death and take those; the next step handles the next obstacle.
+bool Planner::searchFarthest(int player, uint32_t death, int64_t lo) {
+    int64_t lo2 = std::max<int64_t>(lo, i64(death) - m_set.tightWindow);
+    struct Cand {
+        uint32_t t;
+        uint32_t reach;
+    };
+    std::vector<Cand> cands;
+    uint32_t farTick = death + static_cast<uint32_t>(m_set.margin) + 1;
+    for (int64_t t = death; t >= lo2; t--) {
+        RunResult r = test({Toggle{static_cast<uint32_t>(t), false, static_cast<uint8_t>(player)}}, death, m_set.margin);
+        if (r.kind == Run::Broken) continue;
+        uint32_t reach = (r.kind == Run::Survived || r.kind == Run::Won) ? farTick : r.tick;
+        if (reach >= death + 2) cands.push_back({static_cast<uint32_t>(t), reach});
+    }
+    if (cands.empty()) return false;
+    uint32_t E = cands.back().t, L = cands.front().t;
+    uint32_t pref = m_set.timing == Timing::Early ? E : (m_set.timing == Timing::Late ? L : static_cast<uint32_t>((i64(E) + i64(L)) / 2));
+    // furthest first; among equally far ones, closest to your timing setting
+    std::stable_sort(cands.begin(), cands.end(), [pref](Cand const& a, Cand const& b) {
+        if (a.reach != b.reach) return a.reach > b.reach;
+        return std::llabs(i64(a.t) - i64(pref)) < std::llabs(i64(b.t) - i64(pref));
+    });
+    if (m_wild > 0) {
+        // just after a detour: any timing that gets past this spot, in random order
+        m_wild--;
+        for (size_t q = cands.size() - 1; q > 0; q--) std::swap(cands[q], cands[rnd() % (q + 1)]);
+    } else if (exploring()) {
+        // after a wrong turn: mix up timings that get equally far, so the next try can take another path
+        for (size_t i = 0; i < cands.size();) {
+            size_t j = i;
+            while (j < cands.size() && cands[j].reach == cands[i].reach) j++;
+            for (size_t q = j - 1; q > i; q--) std::swap(cands[q], cands[i + rnd() % (q - i + 1)]);
+            i = j;
+        }
+    }
+    // keep lots of backups here: in spam parts the right click often doesn't get the
+    // furthest on its own (it needs the next click sooner)
+    std::vector<uint32_t> opts;
+    int most = std::max(m_set.maxOptions * 3, 24);
+    for (auto const& c : cands) {
+        if (static_cast<int>(opts.size()) >= most) break;
+        opts.push_back(c.t);
+    }
+    pushOrdered(opts, player);
     return true;
 }
 
@@ -314,12 +369,20 @@ void Planner::pushChoice(std::vector<uint32_t> const& window, int player) {
     std::stable_sort(pick.begin(), pick.end(), [pref](uint32_t a, uint32_t b) {
         return std::llabs(i64(a) - i64(pref)) < std::llabs(i64(b) - i64(pref));
     });
+    if (m_wild > 0) m_wild--;
+    if (exploring() && pick.size() > 1)  // after a wrong turn: try the timings in a new order
+        for (size_t q = pick.size() - 1; q > 0; q--) std::swap(pick[q], pick[rnd() % (q + 1)]);
+    pushOrdered(pick, player);
+}
+
+// Makes a decision with these timings (first one now, the rest as backups).
+void Planner::pushOrdered(std::vector<uint32_t> const& options, int player) {
     Choice c;
     c.baseTick = m_front.tick;
     c.baseHeld = m_front.held;
     c.player = static_cast<uint8_t>(player);
     c.baseTl = m_tl.size();
-    c.options = std::move(pick);
+    c.options = options;
     c.idx = 0;
     m_choices.push_back(c);
 
@@ -330,6 +393,88 @@ void Planner::pushChoice(std::vector<uint32_t> const& window, int player) {
     m_front = {t, static_cast<uint8_t>(c.baseHeld ^ (1u << player)), true};
     m_curValid = false;
     m_stats.decisions++;
+}
+
+// Like backtrack(), but if it keeps hitting dead ends without getting any further,
+// the mistake was probably made earlier (like taking the wrong path at a fork).
+// Then it jumps back 2, 4, 8... decisions and tries something else there.
+uint32_t Planner::rnd() {
+    m_rng ^= m_rng << 13;
+    m_rng ^= m_rng >> 17;
+    m_rng ^= m_rng << 5;
+    return m_rng;
+}
+
+bool Planner::backtrackSmart() {
+    m_failsSinceProgress++;
+    long long patience = (m_jumpLevel == 0 ? 4LL : 2LL) * m_set.maxOptions;
+    if (m_failsSinceProgress <= patience || m_choices.empty()) {
+        if (backtrack()) return true;
+        if (m_jumpLevel == 0) return false;
+        // tried everything from here while looking for another path: start over (with
+        // the timings mixed up, so it goes a different way)
+        m_tl.clear();
+        m_front = Frontier{};
+        pruneSnaps(0);
+        if (m_snaps.empty()) {
+            m_sim->restart();
+            m_cur = 0;
+            m_curValid = true;
+            addSnap(0);
+        }
+        m_curValid = false;
+        return true;
+    }
+    m_failsSinceProgress = 0;
+    int level = m_jumpLevel++;
+    m_stats.backtracks++;
+    m_curValid = false;
+    m_msg = "Went the wrong way somewhere. Going back to try another path...";
+    if (level % 4 == 3) {
+        // Re-decide a few decisions back (2, 4, 8 ... 64), with the timings mixed up.
+        size_t jump = static_cast<size_t>(2) << ((level / 4) % 6);
+        size_t keep = m_choices.size() > jump ? m_choices.size() - jump : 0;
+        Choice c = m_choices[keep];
+        m_choices.resize(keep);
+        m_tl.resize(c.baseTl);
+        bool afterToggle = c.baseTl > 0 && m_tl[c.baseTl - 1].tick == c.baseTick;
+        m_front = {c.baseTick, c.baseHeld, afterToggle};
+        pruneSnaps(m_front.tick);
+    } else {
+        // Take a detour: click a little earlier than anything tried so far before the
+        // stuck spot (like taking the other way at a fork), then carry on from there.
+        // Each detour goes a bit further back.
+        uint32_t stuck = m_farthest;
+        uint32_t back = m_detourDist;
+        m_detourDist += 3;
+        if (m_detourDist > 1200) m_detourDist = 4;
+        uint32_t td = stuck > back ? stuck - back : 0;
+        size_t keep = 0;
+        while (keep < m_choices.size() && m_tl[m_choices[keep].baseTl].tick < td) keep++;
+        size_t cut = keep < m_choices.size() ? m_choices[keep].baseTl : m_tl.size();
+        while (cut > 0 && m_tl[cut - 1].tick >= td) cut--;
+        m_choices.resize(keep);
+        m_tl.resize(cut);
+        m_front = {td, heldAt(td), false};
+        pruneSnaps(td);
+        if (m_snaps.empty()) {
+            m_sim->restart();
+            m_cur = 0;
+            m_curValid = true;
+            addSnap(0);
+        }
+        int player = m_players > 1 ? static_cast<int>(rnd() % 2u) : 0;
+        pushOrdered({td, td + 1, td + 2}, player);
+        m_wild = 1 + static_cast<int>(rnd() % 4u);  // and stay off the usual path for a few clicks
+        return true;
+    }
+    if (m_snaps.empty()) {
+        m_sim->restart();
+        m_cur = 0;
+        m_curValid = true;
+        addSnap(0);
+    }
+    return true;
 }
 
 bool Planner::backtrack() {
@@ -357,8 +502,9 @@ bool Planner::backtrack() {
 bool Planner::thinkHarder() {
     if (m_stats.harder >= m_set.harder) return false;
     m_stats.harder++;
-    m_set.margin = m_set.margin * 2 + 12;
-    m_set.maxWindow = m_set.maxWindow * 2;
+    m_set.margin = std::min(m_set.margin + 16, 72);
+    m_set.maxWindow = std::min(m_set.maxWindow * 3 / 2, 600);
+    m_set.tightWindow = std::min(m_set.tightWindow + 32, 192);
     m_set.maxOptions += 4;
     // forget the last few decisions so they get remade with the new settings
     size_t keep = m_choices.size() > 6 ? m_choices.size() - 6 : 0;
@@ -388,6 +534,10 @@ void Planner::expand() {
     if (f.tick > m_farthest || m_farthestAt == 0) {
         m_farthest = std::max(m_farthest, f.tick);
         m_farthestAt = m_stats.steps + 1;
+        m_failsSinceProgress = 0;
+        m_jumpLevel = 0;
+        m_detourDist = 4;
+        m_wild = 0;
         if (m_stats.harder == 0) m_msg = "Thinking...";
     } else if (m_stats.steps - m_farthestAt > m_set.stuckSteps) {
         if (thinkHarder()) return;
@@ -460,11 +610,16 @@ void Planner::expand() {
     int order[2] = {who, 1 - who};
     int count = m_players > 1 ? 2 : 1;
     if (count == 1) order[0] = 0;
+    // 1) a click that keeps the player safe for a while
     for (int i = 0; i < count; i++)
-        if (searchWindow(order[i], death, lo)) return;
+        if (searchWindow(order[i], death, lo, m_set.margin)) return;
+    // 2) spam parts: the click that gets the furthest (the next step does the next one)
+    for (int i = 0; i < count; i++)
+        if (searchFarthest(order[i], death, lo)) return;
+    // 3) two clicks close together
     for (int i = 0; i < count; i++)
         if (rescuePairs(order[i], death, lo)) return;
-    if (!backtrack()) {
+    if (!backtrackSmart()) {
         if (thinkHarder()) return;
         m_phase = Phase::Failed;
         char buf[160];

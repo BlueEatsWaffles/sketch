@@ -601,7 +601,7 @@ bool start(PlayLayer* pl, bool restartLevel) {
     if (g.active) return true;
     if (g_pass.active) return false;  // still recording the sound of the last video
     if (predictor::active()) {
-        overlay::toast("Wait for Predict to finish first.", overlay::Warn);
+        overlay::toast("Wait for Pathfinder to finish first.", overlay::Warn);
         return false;
     }
     if (!pl) {

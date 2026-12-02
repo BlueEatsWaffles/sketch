@@ -1,4 +1,5 @@
 #include "Theme.hpp"
+#include "Unlock.hpp"
 #include "Util.hpp"
 
 #include <cmath>
@@ -13,13 +14,14 @@ Col hex(unsigned v, float a = 1.f) {
 
 // One line per theme:
 //   page top, page bottom, paint blob, tabs, picked tab, tab text, marker lines,
-//   text, hint text, checkmarks, text on checkmarks, boxes, pattern color, pattern strength, pattern, glow
+//   text, hint text, checkmarks, text on checkmarks, boxes, pattern color, pattern strength, pattern, glow, paid
 struct Row {
     char const* name;
     unsigned panel, panel2, blob, tab, tabActive, tabText, outline, text, textDim, accent, accentText, field, pattern;
     float patternAlpha;
     int kind;
     bool glow;
+    bool paid = false;  // needs the Black Hole unlock (free code from the Discord)
 };
 
 Row const kRows[] = {
@@ -54,6 +56,8 @@ Row const kRows[] = {
     {"Ink", 0xFFFFFF, 0xF7F7F7, 0xE6E6E6, 0xFFFFFF, 0xF0F0F0, 0x000000, 0x000000, 0x000000, 0x5C5C5C, 0x000000, 0xFFFFFF, 0xF2F2F2, 0x000000, 0.07f, PatHatch, false},
     {"Lavender", 0xB9A7E0, 0xA893D4, 0x9F8BCC, 0xF3EBFF, 0xFFFFFF, 0x3A2A63, 0x2A1E4A, 0xFFFFFF, 0xEDE4FF, 0xFFFFFF, 0x4B3880, 0xA391CF, 0xFFFFFF, 0.14f, PatDots, false},
     {"Rose Gold", 0xE8B4A6, 0xD99A8A, 0xC98B7B, 0xFFE3D6, 0xFFF2EA, 0x5C2E24, 0x4A221A, 0x4A221A, 0x8A5A4E, 0xFFFFFF, 0x7A3E30, 0xF0C8BC, 0xFFFFFF, 0.18f, PatDots, false},
+    // the paid one: a real black hole lives on the page (BlackHole.cpp)
+    {"Black Hole", 0x06040D, 0x150B2B, 0x1C0F3D, 0x221640, 0x3F2775, 0xFFEBD6, 0x9A6BFF, 0xFFF6EC, 0xB7A6D9, 0xFFA94D, 0x1A0B05, 0x1A1233, 0xFF7B2E, 0.9f, PatBlackHole, true, true},
 };
 
 std::vector<Preset> build() {
@@ -75,7 +79,7 @@ std::vector<Preset> build() {
         t.pattern = hex(r.pattern, r.patternAlpha);
         t.patternKind = r.kind;
         t.glow = r.glow;
-        out.push_back({r.name, t});
+        out.push_back({r.name, t, r.paid});
     }
     return out;
 }
@@ -92,9 +96,22 @@ std::vector<Preset> const& presets() {
     return list;
 }
 
-char const* const kPatternNames[PatCount] = {"None", "Lined paper", "Grid", "Dots", "Pencil hatching", "Stars", "Scanlines", "Comic dots"};
+char const* const kPatternNames[PatCount] = {"None", "Lined paper", "Grid", "Dots", "Pencil hatching", "Stars", "Scanlines", "Comic dots", "Black hole"};
 
 int customIndex() { return static_cast<int>(presets().size()); }
+
+int blackHoleIndex() {
+    auto const& p = presets();
+    for (size_t i = 0; i < p.size(); i++)
+        if (p[i].paid) return static_cast<int>(i);
+    return 0;
+}
+
+bool locked(int index) {
+    return index >= 0 && index < customIndex() && presets()[static_cast<size_t>(index)].paid && !unlock::blackHole();
+}
+
+bool patternAllowed(int kind) { return kind != PatBlackHole || unlock::blackHole() || unlock::previewing(); }
 
 char const* nameOf(int index) {
     if (index >= 0 && index < customIndex()) return presets()[index].name;
@@ -106,11 +123,19 @@ ThemeColors const& colorsOf(int index) {
     return cfg().custom;
 }
 
-ThemeColors const& target() { return colorsOf(cfg().themeIndex); }
+ThemeColors const& target() {
+    if (unlock::previewing()) return presets()[static_cast<size_t>(blackHoleIndex())].c;  // test drive
+    int i = cfg().themeIndex;
+    if (locked(i)) i = 0;
+    return colorsOf(i);
+}
 
 ThemeColors& live() { return liveStore(); }
 
-void snapToTarget() { liveStore() = target(); }
+void snapToTarget() {
+    liveStore() = target();
+    if (!patternAllowed(liveStore().patternKind)) liveStore().patternKind = PatStars;
+}
 
 Col mix(Col const& a, Col const& b, float t) {
     return Col{util::lerp(a.r, b.r, t), util::lerp(a.g, b.g, t), util::lerp(a.b, b.b, t),
@@ -121,10 +146,12 @@ void update(float dt) {
     float sp = cfg().animSpeed;
     auto& L = liveStore();
     auto const& T = target();
-    L.patternKind = T.patternKind;
+    int kind = patternAllowed(T.patternKind) ? T.patternKind : PatStars;
+    L.patternKind = kind;
     L.glow = T.glow;
     if (sp <= 0.01f) {
         L = T;
+        L.patternKind = kind;
         return;
     }
     float k = 1.f - std::exp(-7.f * sp * dt);

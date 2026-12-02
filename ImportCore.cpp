@@ -30,11 +30,13 @@ uint32_t toTick(double frame, double fps) {
     if (!(fps > 0.0) || !std::isfinite(fps)) fps = 240.0;
     double t = (std::fabs(fps - 240.0) < 1e-6) ? frame : frame * 240.0 / fps;
     if (!std::isfinite(t) || t < 0.0) t = 0.0;
+    if (t > 4.0e9) t = 4.0e9;  // a broken file can't overflow the tick number
     return static_cast<uint32_t>(std::llround(t));
 }
 
 uint32_t timeToTick(double seconds) {
     if (!std::isfinite(seconds) || seconds < 0.0) seconds = 0.0;
+    if (seconds > 1.6e7) seconds = 1.6e7;  // ~185 days, keeps the tick number in range
     return static_cast<uint32_t>(std::floor(seconds * 240.0 + 1e-6));
 }
 
@@ -107,6 +109,7 @@ struct Huff {
 };
 
 struct Inflater {
+    static constexpr size_t kMaxOut = size_t(64) << 20;  // 64 MB is way more than any macro
     uint8_t const* in;
     size_t inLen;
     size_t pos = 0;
@@ -186,6 +189,7 @@ struct Inflater {
         static short const dext[30] = {0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6,
                                        7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13};
         for (;;) {
+            if (out.size() > kMaxOut) return false;  // a "zip bomb" file: stop before using all the memory
             int sym = decode(lencode);
             if (sym < 0 || fail) return false;
             if (sym < 256) {
@@ -870,7 +874,7 @@ std::vector<uint8_t> writeGdr(std::vector<Click> const& clicks, std::string cons
     MpOut o;
     o.map(12);
     o.str("gameVersion"); o.f64(2.2091);
-    o.str("description"); o.str("Made by the sketch Predict bot");
+    o.str("description"); o.str("Made by sketch Pathfinder");
     o.str("version"); o.f64(1.0);
     o.str("duration"); o.f64(duration);
     o.str("bot"); o.map(2); o.str("name"); o.str(botName); o.str("version"); o.str("1.0");
