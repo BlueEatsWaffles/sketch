@@ -732,7 +732,10 @@ void Planner::verifyChunk(long long budget) {
 
 void Planner::run(long long maxSteps) {
     m_budget = maxSteps;
+    long long idle = 0;  // big steps in a row that didn't move the game at all
     while (m_budget > 0) {
+        m_sim->breathe();
+        long long before = m_stats.steps;
         if (m_stats.steps > m_set.maxSteps) {
             stop();
             m_phase = Phase::Failed;
@@ -745,6 +748,14 @@ void Planner::run(long long maxSteps) {
             verifyChunk(m_budget);
             m_budget = 0;
         } else {
+            return;
+        }
+        if (m_stats.steps != before) {
+            idle = 0;
+        } else if (++idle > 50000 && (m_phase == Phase::Searching || m_phase == Phase::Verifying)) {
+            // going round in circles without ever moving: stop instead of hanging
+            m_phase = Phase::Failed;
+            m_msg = "Pathfinder got stuck going round in circles here, so it stopped.";
             return;
         }
     }

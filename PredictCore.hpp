@@ -41,6 +41,7 @@ public:
     virtual void setRecording(bool on) = 0;  // record the final, double-checked run
     virtual int players() { return 1; }    // 2 = two-player level (player 2 has its own button)
     virtual int whoDied() { return 0; }    // which player died in the last step (0 or 1)
+    virtual void breathe() {}               // between big steps: a chance to let the game draw a frame
 };
 
 enum class Timing { Early = 0, Normal = 1, Late = 2 };

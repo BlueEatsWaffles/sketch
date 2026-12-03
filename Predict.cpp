@@ -5,6 +5,7 @@
 #include "Overlay.hpp"
 #include "Render.hpp"
 #include "Util.hpp"
+#include "Worker.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -187,6 +188,7 @@ public:
             broken = true;
             return false;
         }
+        worker::pace();  // reloading is slow: let the game draw a frame if this frame's time is up
         return true;
     }
 
@@ -312,10 +314,14 @@ public:
             (*update)(1.f / 240.f);
         }
         if (recording && pending) stampPending(before);
-        if (dead) return predict::StepResult::Dead;
-        if (won || pl->getCurrentPercent() >= 100.f) return predict::StepResult::Won;
-        return predict::StepResult::Alive;
+        predict::StepResult r = predict::StepResult::Alive;
+        if (dead) r = predict::StepResult::Dead;
+        else if (won || pl->getCurrentPercent() >= 100.f) r = predict::StepResult::Won;
+        worker::pace();  // the frame's time is well past: pause here until the next frame
+        return r;
     }
+
+    void breathe() override { worker::breathe(); }
 
     void restart() override {
         if (!pl) return;
@@ -326,6 +332,7 @@ public:
             haveStartSeed = true;
         }
         settle(0.0, startSeed, JumpBuffer{}, JumpBuffer{});
+        worker::pace();
     }
 
     float percent() override { return pl ? pl->getCurrentPercent() : 0.f; }
@@ -408,6 +415,21 @@ void finish(bool restartLevel) {
     g.sim.dropAll();
 }
 
+// The whole search, from start to "beat it" or "gave up". Runs on the worker
+// a little every frame, so the game keeps drawing and the music keeps going.
+void planJob() {
+    g.planner.start(&g.sim, g.settings);
+    while (true) {
+        auto ph = g.planner.phase();
+        if (ph != predict::Phase::Searching && ph != predict::Phase::Verifying) return;
+        g.planner.run(120);
+        // about to give the frame back: show where the bot has got to
+        // (instead of whatever it was just trying)
+        if (worker::late() && g.planner.phase() == predict::Phase::Searching && cfg().predictShow) g.planner.showFrontier();
+        worker::breathe();
+    }
+}
+
 }  // namespace
 
 bool active() { return g.active; }
@@ -438,6 +460,7 @@ bool start(PlayLayer* pl) {
     s.maxSnaps = 300;
     s.stuckSteps = 8'000'000;  // extreme demons: give it time before thinking harder / giving up
 
+    worker::cancel();  // (nothing should be running, but never leave an old search behind)
     g = State{};
     g.pl = pl;
     g.settings = s;
@@ -469,6 +492,7 @@ bool start(PlayLayer* pl) {
 
 void stop(bool restartLevel) {
     if (!g.active) return;
+    worker::cancel();
     g.planner.stop();
     finish(restartLevel);
     overlay::toast("Pathfinder stopped.", overlay::Info);
@@ -480,6 +504,7 @@ void onQuit() {
         bot::loadImported(g.result);
     }
     if (!g.active) return;
+    worker::cancel();
     g.planner.stop();
     finish(false);  // puts your attempts back and lets go of every checkpoint
     g.pl = nullptr;
@@ -500,29 +525,26 @@ void frame(PlayLayer* pl, float realDt, std::function<void(float)> const& update
             return;
         }
         g.waiting = false;
-        g.sim.update = &update;
-        g.planner.start(&g.sim, g.settings);
-        g.sim.update = nullptr;
-        if (g.planner.phase() == predict::Phase::Failed) {
-            overlay::toast(message(), overlay::Bad);
+        if (!worker::start(planJob)) {
+            overlay::toast("Pathfinder couldn't start its thinking. Try again.", overlay::Bad);
             finish(true);
             return;
         }
     }
 
+    // Think for a little while, then give the frame back to the game. The search
+    // pauses right where it is and carries on next frame (no more freezing).
     g.sim.update = &update;
-    auto t0 = std::chrono::steady_clock::now();
-    double budget = util::clamp(cfg().predictBudget, 4, 60) / 1000.0;
-    while (true) {
-        auto ph = g.planner.phase();
-        if (ph != predict::Phase::Searching && ph != predict::Phase::Verifying) break;
-        g.planner.run(120);
-        if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > budget) break;
+    worker::resume(util::clamp(cfg().predictBudget, 4, 60) / 1000.0);
+    g.sim.update = nullptr;
+    if (worker::running()) return;  // still thinking
+    if (worker::failed()) {
+        g.planner.stop();
+        finish(true);
+        overlay::toast("Pathfinder ran into a problem and stopped.", overlay::Bad);
+        return;
     }
     auto ph = g.planner.phase();
-    // show where the bot has got to (instead of whatever it was just trying)
-    if (ph == predict::Phase::Searching && cfg().predictShow) g.planner.showFrontier();
-    g.sim.update = nullptr;
 
     if (ph == predict::Phase::Done) {
         g.result = g.sim.rec;
