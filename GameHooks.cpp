@@ -149,6 +149,7 @@ class $modify(SKGameLayer, GJBaseGameLayer) {
         if (pl && !predictor::active()) {
             stats::onButton(down, button, isPlayer1);
             if (down) visuals::addClickMarker(pl, isPlayer1);
+            if (down) vision::onClick(!isPlayer1 && pl->m_player2 && pl->m_player2->isVisible() ? pl->m_player2 : pl->m_player1);
         }
     }
 

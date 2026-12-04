@@ -54,7 +54,7 @@ bool keybind(char const* label, int* key);
 bool combo(char const* label, int* idx, char const* const* items, int count, char const* tip = nullptr);
 bool segmented(char const* id, int* v, char const* const* items, int count);
 bool colorEdit(char const* label, Col* c);
-bool inputText(char const* label, char* buf, size_t size, char const* hint = nullptr);
+bool inputText(char const* label, char* buf, size_t size, char const* hint = nullptr, bool password = false);  // password = shows dots
 void note(char const* text);
 // level: 2 = good (green tick), 1 = optional/missing (yellow), 0 = required/missing (red cross)
 void status(int level, char const* label, char const* detail);

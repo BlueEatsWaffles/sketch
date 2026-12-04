@@ -859,7 +859,7 @@ bool colorEdit(char const* label, Col* c) {
     return changed;
 }
 
-bool inputText(char const* label, char* buf, size_t size, char const* hint) {
+bool inputText(char const* label, char* buf, size_t size, char const* hint, bool password) {
     RowAnim ra;
     auto* dl = ImGui::GetWindowDrawList();
     auto const& t = theme::live();
@@ -875,7 +875,7 @@ bool inputText(char const* label, char* buf, size_t size, char const* hint) {
     ImGui::PushID(label);
     ImGui::SetCursorScreenPos(i0);
     ImGui::SetNextItemWidth(iw);
-    bool changed = ImGui::InputTextWithHint("##in", hint ? hint : "", buf, size);
+    bool changed = ImGui::InputTextWithHint("##in", hint ? hint : "", buf, size, password ? ImGuiInputTextFlags_Password : 0);
     ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     bool active = ImGui::IsItemActive();
     ImGui::PopID();

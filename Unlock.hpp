@@ -20,4 +20,17 @@ void check(std::string code);
 int statusLevel();                // 2 good, 1 info, 0 problem, -1 nothing to show
 std::string const& statusText();
 
+std::string const& deviceId();   // this PC's id (scrambled), used by codes and accounts
+
+// ---------------------------------------------------------------------------
+//  Dimension Rift (a Sketch Vision look): contact only. Open a ticket in #support,
+//  get your own 8-digit code, type it in. Each code works for one person only.
+// ---------------------------------------------------------------------------
+bool rift();                      // unlocked on this computer
+bool riftReady();                 // false until the code server's link is filled in (Unlock.cpp)
+void redeemRift(std::string code);
+bool riftBusy();                  // waiting for the code server
+int riftStatusLevel();            // 2 good, 1 info, 0 problem, -1 nothing to show
+std::string const& riftStatusText();
+
 }  // namespace unlock

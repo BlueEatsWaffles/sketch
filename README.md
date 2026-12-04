@@ -13,7 +13,7 @@ or in Geode go to **Mods** > **sketch** > the **gear** (Settings) > **Menu key**
 ## What's inside
 
 **Sketch Vision** (new, Visual tab): makes the whole game look hand-drawn in a notebook - wobbly pencil lines,
-colored-pencil colors, shading and lined paper. 7 styles: **Pencil**, **Pen** and **Crayon**, plus **Static** (old TV), **Metallic** (brushed steel), **Hell** (fire and embers) and **Ray** (RTX-style light rays, shadows and reflections; very heavy).
+colored-pencil colors, shading and lined paper. 15 styles: **Pencil**, **Pen** and **Crayon**, plus **Static** (old TV), **Metallic** (brushed steel), **Hell** (fire and embers), **Ray** (RTX-style light rays, shadows and reflections; very heavy), **Chalkboard**, **Neon**, **Watercolor**, **Pixel**, **Manga** (speed lines when you click), **Glitch**, **Underwater** and **Matrix**. And one secret style, **Dimension Rift**: you can only get it by opening a ticket in #support on the sketch Discord. Everyone gets their own 8-number code, and a code works for one person only.
 Works everywhere (levels, editor, menus). The lines wiggle 12 times a
 second (you can turn that off). Busy parts of a level keep only their main lines so they stay easy to read.
 Bright, pale levels keep their colors too.
@@ -112,6 +112,20 @@ paint blob with pencil shading, tape on the corners, little doodles, marker thic
 between tabs, titles and underlines write themselves, rows slide in one after another, checkboxes pop and
 squish, theme cards pop in, themes fade into each other. **Bounciness** slider: 0 = smooth, 2 = super bouncy.
 
+**Accounts** (new, Account tab): the first time sketch starts, it asks you to make a free account or log in
+(or press **Not now**). You stay logged in on that PC, and you can keep several accounts and switch between them.
+Your password never leaves your PC as-is: sketch scrambles it first. Connecting Discord is optional - if you do,
+sketch looks at your role in the sketch server:
+- **Sketcher**: normal sketch (special themes still need their codes)
+- **Moderator**: Black Hole and Dimension Rift, unlocked automatically
+- **Creator**: everything, plus the **Versions** tab: pick any sketch version posted in #archives, then restart GD
+
+Forgot your password? Log in with Discord (if you connected it), or ask a Creator for a reset code in #support.
+Accounts run on the Number Generator server (see its setup guide). Its address goes in `Server.hpp`.
+
+Big updates (like v1.40 -> v1.50) are posted to #archives automatically by the build, if you set up the
+`ARCHIVES_WEBHOOK` secret. `archive-this-update.txt` says whether this update is a big one (`yes`) or not (`no`).
+
 ---
 
 ## How to turn this into a mod (easy way, no coding tools)
@@ -119,7 +133,7 @@ squish, theme cards pop in, themes fade into each other. **Bounciness** slider: 
 You need a free GitHub account. GitHub's computers build the mod for you.
 There are **no folders** to upload, just files.
 
-1. Unzip the zip I sent (for example `sketch v1.43.zip`).
+1. Unzip the zip I sent (for example `sketch v1.45.zip`).
 2. On github.com, tap **+** (top right), then **New repository**. Name it `sketchbook-menu`,
    tick **Add a README file**, and tap **Create repository**.
 3. Tap **Add file**, then **Upload files**. Pick **all the files** from the unzipped folder

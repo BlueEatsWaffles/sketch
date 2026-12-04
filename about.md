@@ -4,7 +4,7 @@ by **BlueEatsWaffles**
 
 A hand-drawn, notebook-style mod menu. Press **Tab** to open it (change the key in this mod's settings).
 
-- **Sketch Vision**: the whole game looks hand-drawn in a notebook (pencil lines, colored pencil, lined paper), or try Static, Metallic, Hell and Ray (RTX-style)
+- **Sketch Vision**: the whole game looks hand-drawn in a notebook (pencil lines, colored pencil, lined paper), or try Static, Metallic, Hell, Ray (RTX-style), Chalkboard, Neon, Watercolor, Pixel, Manga, Glitch, Underwater and Matrix. There's also a secret one, Dimension Rift, that you can only get by asking in the sketch Discord
 - **Pathfinder**: a bot that beats the level by itself, on normal and 2-player levels (early / normal / late clicks,
   smart backtracking, wave and spam parts, wrong-turn recovery, practice mode, no speedhack). Save the run as a macro, to Downloads, or to your own folder
 - **Bot**: macro bot and replay bot (with frame fixes), macro library, frame stepper
@@ -20,5 +20,7 @@ A hand-drawn, notebook-style mod menu. Press **Tab** to open it (change the key 
 - **Labels**: FPS, CPS, FPS graph, input display, noclip accuracy, deaths, clock, cheat indicator...
 - **Themes**: 30 themes plus your own, page patterns, neon glow, pencil sketch look and bouncy animations
 - **Black Hole theme**: an animated black hole on your menu page. Free with the code from the sketch Discord.
+- **Accounts**: make a free sketch account (you stay logged in on your PC) and switch between accounts. Connect Discord if you want:
+  Moderators get Black Hole and Dimension Rift automatically, and Creators get everything plus the Versions tab
 
 FFmpeg renderer: install FFmpeg (free) and the menu's Setup report will find it.

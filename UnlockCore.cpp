@@ -60,4 +60,26 @@ bool isUnlocked(char const* key, char const* proof) {
     return !k.empty() && proofFor(k) == proof;
 }
 
+std::string riftDigits(std::string const& s) {
+    std::string out;
+    for (char ch : s)
+        if (ch >= '0' && ch <= '9') out += ch;
+    return out;
+}
+
+std::string deviceTag(std::string const& raw) {
+    if (raw.empty()) return {};
+    return fnvHex("sketch|pc|" + raw) + fnvHex(raw + "|pc|sketch");
+}
+
+std::string riftProof(std::string const& code, std::string const& device) {
+    return fnvHex("sketch|rift|" + riftDigits(code) + "|" + device + "|1");
+}
+
+bool riftUnlocked(char const* code, char const* proof, std::string const& device) {
+    if (!code || !proof || !*code || !*proof || device.empty()) return false;
+    std::string d = riftDigits(code);
+    return d.size() == 8 && riftProof(d, device) == proof;
+}
+
 }  // namespace unlockcore

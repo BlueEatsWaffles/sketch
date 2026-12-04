@@ -1,4 +1,5 @@
 #include "Gui.hpp"
+#include "Account.hpp"
 #include "BlackHole.hpp"
 #include "Bot.hpp"
 #include "Config.hpp"
@@ -21,6 +22,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <random>
 #include <string>
@@ -41,6 +43,10 @@ namespace {
 constexpr int kRayStyle = 6;
 bool g_rayWarn = false;
 int g_rayBefore = 0;
+// Dimension Rift: a Sketch Vision look you only get with your own code from #support
+constexpr int kRiftStyle = 15;
+bool g_riftPanel = false;
+char g_riftInput[24] = "";
 
 bool g_open = false;
 float g_openT = 0.f;      // 0 = closed, 1 = open (bouncy, can go a bit past 1)
@@ -59,10 +65,22 @@ bool g_importScanned = false;
 std::string g_importSel;
 bool g_autoChecked = false;
 
-constexpr int kTabCount = 9;
-char const* const kTabs[kTabCount] = {"Bot", "Pathfinder", "Player", "Visual", "Speed", "Render", "Labels", "Extra", "Themes"};
-char const* const kTabTitles[kTabCount] = {"Bot & Replays", "Pathfinder", "Player", "Hitboxes & Visuals", "Speed",
-                                           "Video Maker",   "Labels",  "Extra",  "Themes"};
+// every tab (Versions only shows for Creators)
+constexpr int kTabTotal = 11;
+constexpr int kTabAccount = 9;
+constexpr int kTabVersions = 10;
+char const* const kTabs[kTabTotal] = {"Bot", "Pathfinder", "Player", "Visual", "Speed", "Render",
+                                      "Labels", "Extra", "Themes", "Account", "Versions"};
+char const* const kTabTitles[kTabTotal] = {"Bot & Replays", "Pathfinder", "Player", "Hitboxes & Visuals", "Speed",
+                                           "Video Maker",   "Labels",  "Extra",  "Themes", "Your account", "Versions"};
+
+// the tabs you can see right now, top to bottom
+int visibleTabs(int* out) {
+    int n = 0;
+    for (int i = 0; i < kTabTotal; i++)
+        if (i != kTabVersions || account::perkEverything()) out[n++] = i;
+    return n;
+}
 
 char const* const kFontNames[] = {"ImGui pixel font", "Segoe UI Bold", "Comic Sans Bold (sketchy!)", "Consolas Bold",
                                   "Segoe UI"};
@@ -145,7 +163,21 @@ void drawIcon(ImDrawList* dl, int idx, ImVec2 c, float r, ImU32 col, float th) {
             dl->AddCircleFilled(c, r * 0.18f, col);
             break;
         }
-        default: {  // themes: paint palette
+        case 9: {  // account: a little person
+            dl->AddCircle(v2(c.x, c.y - r * 0.45f), r * 0.42f, col, 0, th);
+            dl->PathArcTo(v2(c.x, c.y + r * 1.0f), r * 0.85f, 3.14159265f * 1.08f, 3.14159265f * 1.92f, 12);
+            dl->PathStroke(col, 0, th);
+            break;
+        }
+        case 10: {  // versions: a stack of files with an arrow going round
+            dl->AddRect(v2(c.x - r * 0.75f, c.y - r * 0.55f), v2(c.x + r * 0.45f, c.y + r * 0.95f), col, r * 0.12f, 0, th);
+            dl->AddLine(v2(c.x - r * 0.45f, c.y - r * 0.85f), v2(c.x + r * 0.75f, c.y - r * 0.85f), col, th);
+            dl->AddLine(v2(c.x + r * 0.75f, c.y - r * 0.85f), v2(c.x + r * 0.75f, c.y + r * 0.65f), col, th);
+            dl->AddLine(v2(c.x - r * 0.45f, c.y + r * 0.05f), v2(c.x + r * 0.15f, c.y + r * 0.05f), col, th * 0.8f);
+            dl->AddLine(v2(c.x - r * 0.45f, c.y + r * 0.45f), v2(c.x + r * 0.15f, c.y + r * 0.45f), col, th * 0.8f);
+            break;
+        }
+        case 8: {  // themes: paint palette
             dl->AddCircle(c, r, col, 0, th);
             dl->AddCircleFilled(v2(c.x - r * 0.4f, c.y - r * 0.3f), r * 0.2f, col);
             dl->AddCircleFilled(v2(c.x + r * 0.15f, c.y - r * 0.5f), r * 0.2f, col);
@@ -714,13 +746,42 @@ void tabVisual() {
                "Makes the whole game look hand-drawn in a notebook: pencil lines, colored pencil and lined paper. "
                "Only changes the look.");
     if (ui::subBegin("##visionsub", c.vision)) {
-        // two rows, one setting: Pencil / Pen / Crayon, then the special looks
+        // several rows, one setting: Pencil / Pen / Crayon, then the special looks
+        if (c.visionStyle == kRiftStyle && !unlock::rift()) c.visionStyle = 0;  // Rift needs its code
         int before = c.visionStyle;
         static char const* const styles[] = {"Pencil", "Pen", "Crayon"};
         ui::segmented("##vstyle", &c.visionStyle, styles, 3);
         static char const* const special[] = {"Static", "Metallic", "Hell", "Ray"};
         int sp = c.visionStyle - 3;
         if (ui::segmented("##vstyle2", &sp, special, 4)) c.visionStyle = sp + 3;
+        static char const* const art[] = {"Chalkboard", "Neon", "Watercolor", "Pixel"};
+        int ap = c.visionStyle - 7;
+        if (ui::segmented("##vstyle3", &ap, art, 4)) c.visionStyle = ap + 7;
+        static char const* const wild[] = {"Manga", "Glitch", "Underwater", "Matrix"};
+        int wp = c.visionStyle - 11;
+        if (ui::segmented("##vstyle4", &wp, wild, 4)) c.visionStyle = wp + 11;
+        // the secret one
+        if (unlock::rift()) {
+            static char const* const rift[] = {"Dimension Rift"};
+            int rp = c.visionStyle - kRiftStyle;
+            if (ui::segmented("##vstyle5", &rp, rift, 1)) c.visionStyle = kRiftStyle;
+        } else if (ui::button(g_riftPanel ? "Dimension Rift (locked) - hide##riftbtn" : "Dimension Rift (locked) - get it##riftbtn",
+                              v2(-1.f, 0), true)) {
+            g_riftPanel = !g_riftPanel;
+        }
+        if (!unlock::rift() && g_riftPanel) {
+            ui::note("Dimension Rift: the level shatters into floating pieces over a glowing cosmic void, with "
+                     "energy crackling through the cracks. You can't buy it or find it - you have to ask for it.");
+            ui::note("Open a ticket in #support on the sketch Discord and ask for a Dimension Rift code. "
+                     "You get your own 8-number code. It works for one person only.");
+            if (ui::button("Open the sketch Discord##riftdisc", v2(-1.f, 0))) unlock::openDiscord();
+            ui::inputText("Code##riftcode", g_riftInput, sizeof(g_riftInput), "your 8-number code");
+            if (ui::button(unlock::riftBusy() ? "Checking...##riftgo" : "Unlock##riftgo", v2(-1.f, 0)) && !unlock::riftBusy())
+                unlock::redeemRift(g_riftInput);
+            if (unlock::riftStatusLevel() >= 0) ui::status(unlock::riftStatusLevel(), unlock::riftStatusText().c_str(), "");
+            ui::note("Keep your code to yourself. Whoever shares it with others will face consequences.");
+            ui::note("Moderators and Creators get it automatically: connect Discord in the Account tab.");
+        }
         if (c.visionStyle == kRayStyle && before != kRayStyle) {  // picked Ray: warn first
             g_rayWarn = true;
             g_rayBefore = before;
@@ -733,8 +794,17 @@ void tabVisual() {
             "Metallic: everything stamped into shiny brushed steel.",
             "Hell: burnt ground, lines glowing like hot coals, embers and heat shimmer.",
             "Ray: the real game with RTX-style ray tracing: light rays, soft shadows, shiny reflections and bounce light. Very heavy on your PC!",
+            "Chalkboard: colored chalk on a green board, smudges and all, in a wooden frame.",
+            "Neon: glowing neon tubes in the level's own colors, on plain black.",
+            "Watercolor: wet paint that bleeds past the lines, on white art paper.",
+            "Pixel: chunky retro pixels in the level's own colors.",
+            "Manga: black and white with halftone dots, a comic panel border, and speed lines every time you click.",
+            "Glitch: a broken screen, all the time: torn rows, split colors and blocky junk.",
+            "Underwater: tropical water with dancing light ripples, sun beams and a wavy screen.",
+            "Matrix: the whole level made of glowing green code, with code raining down.",
+            "Dimension Rift: the level shatters into floating pieces over a glowing cosmic void. Very rare!",
         };
-        ui::note(styleNotes[util::clamp(c.visionStyle, 0, 6)]);
+        ui::note(styleNotes[util::clamp(c.visionStyle, 0, 15)]);
         ui::toggle("Wiggly lines", &c.visionWiggle, "The lines wiggle a little, 12 times a second, like a cartoon.");
         ui::note("Busy parts of a level keep only their main lines so they stay easy to read. Your icon gets a dark "
                  "outline, and hit borders stay sharp. Die = chalk dust + eraser, win = gold star. Videos and screenshots look hand-drawn too.");
@@ -1343,6 +1413,260 @@ void blackHolePanel() {
     if (unlock::statusLevel() >= 0) ui::status(unlock::statusLevel(), unlock::statusText().c_str(), "");
     ui::note("It's free! Join the sketch Discord, grab the Black Hole code there and type it in above.");
     ui::note("Keep the code to yourself. Whoever shares it with others will face consequences.");
+    ui::note("Moderator or Creator in the sketch server? Connect Discord in the Account tab and it unlocks by itself.");
+}
+
+// ---------------------------------------------------------------------------
+//  Account: make one / log in / switch, connect Discord (optional)
+// ---------------------------------------------------------------------------
+int g_accMode = 0;  // 0 log in, 1 create account, 2 forgot password
+char g_accName[32] = "";
+char g_accPass[72] = "";
+char g_accPass2[72] = "";
+char g_accCode[16] = "";
+char g_accOld[72] = "";
+char g_accNew[72] = "";
+int g_confirmVersion = -1;
+
+void wipe(char* buf, size_t n) { std::memset(buf, 0, n); }
+
+void accountStatus() {
+    if (account::statusLevel() >= 0) ui::status(account::statusLevel(), account::statusText().c_str(), "");
+}
+
+// the log in / create account / forgot password form (Account tab + the welcome window)
+void accountForm(char const* idp) {
+    static char const* const modes[] = {"Log in", "Create account", "Forgot password"};
+    char id[64];
+    std::snprintf(id, sizeof(id), "##accmode%s", idp);
+    if (ui::segmented(id, &g_accMode, modes, 3)) account::clearStatus();
+    bool busy = account::busy();
+    char lbl[96];
+    if (g_accMode == 0) {
+        std::snprintf(lbl, sizeof(lbl), "Name##an%s", idp);
+        ui::inputText(lbl, g_accName, sizeof(g_accName), "your account name");
+        std::snprintf(lbl, sizeof(lbl), "Password##ap%s", idp);
+        bool enter = ui::inputText(lbl, g_accPass, sizeof(g_accPass), "your password", true) && ImGui::IsKeyPressed(ImGuiKey_Enter, false);
+        std::snprintf(lbl, sizeof(lbl), "%s##alogin%s", busy ? "Logging in..." : "Log in", idp);
+        if ((ui::button(lbl, v2(-1.f, 0), true) || enter) && !busy) {
+            account::logIn(g_accName, g_accPass);
+            wipe(g_accPass, sizeof(g_accPass));
+        }
+        std::snprintf(lbl, sizeof(lbl), "Log in with Discord##adlogin%s", idp);
+        if (ui::button(lbl, v2(-1.f, 0)) && !busy) account::logInWithDiscord();
+        ui::note("\"Log in with Discord\" only works if you connected Discord to your account before.");
+    } else if (g_accMode == 1) {
+        std::snprintf(lbl, sizeof(lbl), "Name##cn%s", idp);
+        ui::inputText(lbl, g_accName, sizeof(g_accName), "3-20 letters or numbers");
+        std::snprintf(lbl, sizeof(lbl), "Password##cp%s", idp);
+        ui::inputText(lbl, g_accPass, sizeof(g_accPass), "at least 6 characters", true);
+        std::snprintf(lbl, sizeof(lbl), "Password again##cp2%s", idp);
+        ui::inputText(lbl, g_accPass2, sizeof(g_accPass2), "type it again", true);
+        std::snprintf(lbl, sizeof(lbl), "%s##acreate%s", busy ? "Making your account..." : "Create account", idp);
+        if (ui::button(lbl, v2(-1.f, 0), true) && !busy) {
+            if (std::strcmp(g_accPass, g_accPass2) != 0) {
+                account::showStatus(0, "The two passwords don't match.");
+            } else {
+                account::signUp(g_accName, g_accPass);
+                wipe(g_accPass, sizeof(g_accPass));
+                wipe(g_accPass2, sizeof(g_accPass2));
+            }
+        }
+        ui::note("Use a password you don't use anywhere else. sketch never sends your real password: it scrambles it first.");
+    } else {
+        ui::note("Connected Discord before? Log in with Discord, then set a new password.");
+        std::snprintf(lbl, sizeof(lbl), "Log in with Discord##fdlogin%s", idp);
+        if (ui::button(lbl, v2(-1.f, 0), true) && !busy) account::logInWithDiscord();
+        ui::note("No Discord connected? Open a ticket in #support and ask a Creator for a reset code (8 numbers).");
+        std::snprintf(lbl, sizeof(lbl), "Open the sketch Discord##fdisc%s", idp);
+        if (ui::button(lbl, v2(-1.f, 0))) unlock::openDiscord();
+        std::snprintf(lbl, sizeof(lbl), "Name##fn%s", idp);
+        ui::inputText(lbl, g_accName, sizeof(g_accName), "your account name");
+        std::snprintf(lbl, sizeof(lbl), "Reset code##fc%s", idp);
+        ui::inputText(lbl, g_accCode, sizeof(g_accCode), "8 numbers from a Creator");
+        std::snprintf(lbl, sizeof(lbl), "New password##fp%s", idp);
+        ui::inputText(lbl, g_accPass, sizeof(g_accPass), "at least 6 characters", true);
+        std::snprintf(lbl, sizeof(lbl), "%s##freset%s", busy ? "Checking..." : "Set new password", idp);
+        if (ui::button(lbl, v2(-1.f, 0)) && !busy) {
+            account::resetWithCode(g_accName, g_accCode, g_accPass);
+            wipe(g_accPass, sizeof(g_accPass));
+        }
+    }
+    if (account::discordWaiting()) {
+        std::snprintf(lbl, sizeof(lbl), "Cancel Discord##adcancel%s", idp);
+        if (ui::button(lbl, v2(-1.f, 0))) account::cancelDiscord();
+    }
+}
+
+char const* perkText(account::Role r) {
+    switch (r) {
+        case account::Creator: return "Creator: everything is unlocked, plus the Versions tab (pick which sketch version to use).";
+        case account::Moderator: return "Moderator: Black Hole theme and Dimension Rift, unlocked automatically.";
+        case account::Sketcher: return "Sketcher: normal sketch. Special themes still need their codes from the sketch Discord.";
+        default: return "Normal sketch. Connect Discord (and join the sketch server) to get things for your role.";
+    }
+}
+
+void tabAccount() {
+    float s = ui::sc();
+    float gap = ImGui::GetStyle().ItemSpacing.x;
+    if (!account::ready()) {
+        ui::section("Your account");
+        ui::status(1, "Accounts are coming soon", "They'll switch on in a future update.");
+        return;
+    }
+
+    if (!account::loggedIn()) {
+        ui::section("Log in or make an account");
+        ui::note("Free! You stay logged in on this PC. Connecting Discord is optional.");
+        accountForm("tab");
+        accountStatus();
+        if (account::savedCount() > 0) {
+            ui::section("Accounts on this PC");
+            for (int i = 0; i < account::savedCount(); i++) {
+                char lbl[96];
+                bool in = account::savedLoggedIn(i);
+                std::snprintf(lbl, sizeof(lbl), in ? "Switch to %s##sw%d" : "%s (log in again)##sw%d", account::savedName(i).c_str(), i);
+                float bw = ImGui::GetContentRegionAvail().x - 90.f * s - gap;
+                if (ui::button(lbl, v2(bw, 0), in)) {
+                    if (in) account::switchTo(i);
+                    else {
+                        std::snprintf(g_accName, sizeof(g_accName), "%s", account::savedName(i).c_str());
+                        g_accMode = 0;
+                    }
+                }
+                ImGui::SameLine();
+                std::snprintf(lbl, sizeof(lbl), "Remove##rm%d", i);
+                if (ui::button(lbl, v2(-1.f, 0))) account::forget(i);
+            }
+        }
+        return;
+    }
+
+    // logged in
+    ui::section("Your account");
+    std::string who = "Logged in as " + account::name();
+    std::string roleLine = std::string("Role: ") + account::roleText() + (account::checkedOnline() ? "" : " (checking...)");
+    ui::status(2, who.c_str(), roleLine.c_str());
+    ui::note(perkText(account::role()));
+
+    ui::section("Discord (optional)");
+    if (account::discordLinked()) {
+        std::string dn = "Connected as " + account::discordName();
+        ui::status(account::inServer() ? 2 : 1, dn.c_str(),
+                   account::inServer() ? "You're in the sketch server." : "You're not in the sketch server. Join it to get your role.");
+        float bw = (ImGui::GetContentRegionAvail().x - gap) / 2.f;
+        if (ui::button("Check my role again##accref", v2(bw, 0), true)) account::refresh();
+        ImGui::SameLine();
+        if (ui::button("Disconnect Discord##accunlink", v2(bw, 0))) account::disconnectDiscord();
+        if (!account::inServer() && ui::button("Join the sketch Discord##accjoin", v2(-1.f, 0))) unlock::openDiscord();
+    } else {
+        ui::note("Connect your Discord to get things for your role in the sketch server: Moderators get Black Hole and "
+                 "Dimension Rift, Creators get everything. sketch only sees your Discord name.");
+        if (account::discordWaiting()) {
+            ui::status(1, "Waiting for you in the browser...", "Press Authorize on the Discord page, then come back.");
+            if (ui::button("Cancel##acccancel", v2(-1.f, 0))) account::cancelDiscord();
+        } else if (ui::button("Connect Discord##acclink", v2(-1.f, 0), true)) {
+            account::connectDiscord();
+        }
+    }
+
+    ui::section("Password");
+    if (account::canSkipOldPassword()) {
+        ui::note("You logged in with Discord, so you can set a new password without the old one.");
+    } else {
+        ui::inputText("Old password##accold", g_accOld, sizeof(g_accOld), "your password now", true);
+    }
+    ui::inputText("New password##accnew", g_accNew, sizeof(g_accNew), "at least 6 characters", true);
+    if (ui::button(account::busy() ? "Changing...##accpw" : "Change password##accpw", v2(-1.f, 0)) && !account::busy()) {
+        account::changePassword(g_accOld, g_accNew);
+        wipe(g_accOld, sizeof(g_accOld));
+        wipe(g_accNew, sizeof(g_accNew));
+    }
+    accountStatus();
+
+    ui::section("Switch accounts");
+    for (int i = 0; i < account::savedCount(); i++) {
+        if (i == account::activeIndex()) continue;
+        char lbl[96];
+        bool in = account::savedLoggedIn(i);
+        std::snprintf(lbl, sizeof(lbl), in ? "Switch to %s##sw%d" : "%s (log in again)##sw%d", account::savedName(i).c_str(), i);
+        float bw = ImGui::GetContentRegionAvail().x - 90.f * s - gap;
+        if (ui::button(lbl, v2(bw, 0))) {
+            if (in) {
+                account::switchTo(i);
+            } else {
+                account::startAdding();
+                std::snprintf(g_accName, sizeof(g_accName), "%s", account::savedName(i).c_str());
+                g_accMode = 0;
+            }
+        }
+        ImGui::SameLine();
+        std::snprintf(lbl, sizeof(lbl), "Remove##rm%d", i);
+        if (ui::button(lbl, v2(-1.f, 0))) account::forget(i);
+    }
+    float bw = (ImGui::GetContentRegionAvail().x - gap) / 2.f;
+    if (ui::button("Add another account##accadd", v2(bw, 0))) {
+        account::startAdding();
+        g_accMode = 0;
+        wipe(g_accName, sizeof(g_accName));
+    }
+    ImGui::SameLine();
+    if (ui::button("Log out##accout", v2(bw, 0))) account::logOut();
+}
+
+// ---------------------------------------------------------------------------
+//  Versions (Creators): pick which sketch version to use, then restart
+// ---------------------------------------------------------------------------
+void tabVersions() {
+    if (!account::perkEverything()) return;
+    if (!account::versionsLoaded() && !account::versionsBusy()) account::loadVersions();
+    ui::section("Pick a sketch version");
+    std::string now = "You're using " + account::currentVersion() + " right now.";
+    ui::note(now.c_str());
+    int st = account::installState();
+    if (st == 2) {
+        ui::status(2, account::installText().c_str(), "");
+        if (ui::button("Restart Geometry Dash now##vrestart", v2(-1.f, 0), true)) account::restartGame();
+        ui::note("Or keep playing and restart later yourself.");
+    } else if (st == 1) {
+        ui::status(1, account::installText().c_str(), "");
+    } else if (st == 3) {
+        ui::status(0, account::installText().c_str(), "");
+    }
+    if (ui::button(account::versionsBusy() ? "Looking...##vref" : "Refresh list##vref", v2(-1.f, 0)) && !account::versionsBusy()) {
+        g_confirmVersion = -1;
+        account::loadVersions();
+    }
+    if (account::versionsLevel() >= 0) ui::status(account::versionsLevel(), account::versionsText().c_str(), "");
+
+    auto const& list = account::versions();
+    for (int i = 0; i < static_cast<int>(list.size()); i++) {
+        auto const& v = list[static_cast<size_t>(i)];
+        std::string name = v.version.empty() ? v.file : v.version;
+        bool current = !v.version.empty() && v.version == account::currentVersion();
+        char lbl[200];
+        if (current)
+            std::snprintf(lbl, sizeof(lbl), "%s (you're using this)##ver%d", name.c_str(), i);
+        else if (g_confirmVersion == i)
+            std::snprintf(lbl, sizeof(lbl), "Click again to switch to %s##ver%d", name.c_str(), i);
+        else
+            std::snprintf(lbl, sizeof(lbl), "Use %s   (posted %s, %.1f MB)##ver%d", name.c_str(), v.posted.c_str(), v.size / 1048576.0, i);
+        if (ui::button(lbl, v2(-1.f, 0), g_confirmVersion == i) && !current && st != 1) {
+            if (g_confirmVersion == i) {
+                g_confirmVersion = -1;
+                account::install(i);
+            } else {
+                g_confirmVersion = i;
+            }
+        }
+        if (!v.note.empty() && v.note != v.version) ui::note(v.note.c_str());
+    }
+    ui::section("Good to know");
+    ui::note("Only .geode files posted in #archives show up here. sketch checks a version is made for your GD before "
+             "switching, so it won't break your game.");
+    ui::note("Versions before v1.45 don't have this tab. To come back, install a newer version from #archives or the website. "
+             "The version you had is also saved as \"sketch before switching.geode\" in sketch's save folder.");
 }
 
 void tabThemes() {
@@ -1545,8 +1869,16 @@ void drawMenu(float fade, float pop) {
     // 2) side tabs: same size, spread evenly down the page
     float pageH = P1.y - P0.y;
     float tabGap = 7.f * s;
+    int vis[kTabTotal];
+    int kTabCount = visibleTabs(vis);
+    int pickedPos = 0;
+    for (int i = 0; i < kTabCount; i++)
+        if (vis[i] == g_tab) pickedPos = i;
+    if (vis[pickedPos] != g_tab) g_tab = kTabAccount;  // lost the Creator role while on Versions
+    for (int i = 0; i < kTabCount; i++)
+        if (vis[i] == g_tab) pickedPos = i;
     float tabH = util::clamp((pageH - 30.f * s - tabGap * static_cast<float>(kTabCount - 1)) / static_cast<float>(kTabCount),
-                             26.f * s, 46.f * s);
+                             24.f * s, 46.f * s);
     float stackH = tabH * kTabCount + tabGap * static_cast<float>(kTabCount - 1);
     float ty0 = P0.y + (pageH - stackH) * 0.5f;
     float fs = ImGui::GetFontSize();
@@ -1560,13 +1892,15 @@ void drawMenu(float fade, float pop) {
         bool hov = ImGui::IsItemHovered();
         ImGuiID id = ImGui::GetID("##tab");
         ImGui::PopID();
-        if (clicked && g_tab != i) {
-            g_tab = i;
+        int tabId = vis[i];
+        if (clicked && g_tab != tabId) {
+            g_tab = tabId;
+            if (tabId == kTabAccount) account::refresh();
             g_tabTime = ImGui::GetTime();
             g_scrollTarget = g_scrollCur = 0.f;
             ui::g_capturingKey = nullptr;
         }
-        bool active = (g_tab == i);
+        bool active = (g_tab == tabId);
         float out = ui::spring(id, active ? 1.f : (hov ? 0.45f : 0.f), 260.f, 13.f);  // picked tab pops out
         // tabs slide in one by one when the menu opens
         float enter = util::easeOutBack(util::clamp((openAge - 0.04f * static_cast<float>(i)) / 0.38f, 0.f, 1.f));
@@ -1592,9 +1926,9 @@ void drawMenu(float fade, float pop) {
         if (spaceTabs && active)
             ui::miniHole(dl, ic, ir * 0.62f, T, now);  // the picked button gets its own little black hole
         else
-            drawIcon(dl, i, ic, ir * (1.f + 0.12f * util::clamp(out, 0.f, 1.2f)), theme::col(T.tabText), 1.8f * s);
+            drawIcon(dl, tabId, ic, ir * (1.f + 0.12f * util::clamp(out, 0.f, 1.2f)), theme::col(T.tabText), 1.8f * s);
         dl->PushClipRect(a, v2(P0.x, b.y), true);
-        ui::text(dl, v2(a.x + 34.f * s + out * 3.f * s, y + (tabH - fs) * 0.5f), theme::col(T.tabText), kTabs[i]);
+        ui::text(dl, v2(a.x + 34.f * s + out * 3.f * s, y + (tabH - fs) * 0.5f), theme::col(T.tabText), kTabs[tabId]);
         dl->PopClipRect();
     }
 
@@ -1608,10 +1942,10 @@ void drawMenu(float fade, float pop) {
     // bouncy marker on the page edge next to the picked tab
     // (springs in "tab slots" so it doesn't lag behind when the window moves)
     if (g_markerY < 0.f) {
-        g_markerY = static_cast<float>(g_tab);
+        g_markerY = static_cast<float>(pickedPos);
         ui::springSet(0x3A3Au, g_markerY);
     }
-    g_markerY = util::maxv(0.f, ui::spring(0x3A3Au, static_cast<float>(g_tab), 180.f, 13.f));
+    g_markerY = util::maxv(0.f, ui::spring(0x3A3Au, static_cast<float>(pickedPos), 180.f, 13.f));
     float my = ty0 + g_markerY * (tabH + tabGap) + tabH * 0.5f;
     if (spaceTabs) {
         // the marker is a little black hole that sucks sparks out of the picked button
@@ -1691,6 +2025,8 @@ void drawMenu(float fade, float pop) {
         case 5: tabRender(); break;
         case 6: tabLabels(); break;
         case 7: tabExtra(); break;
+        case kTabAccount: tabAccount(); break;
+        case kTabVersions: tabVersions(); break;
         default: tabThemes(); break;
     }
     ui::spacing(14);
@@ -1862,6 +2198,49 @@ void savePrompt() {
     ImGui::PopStyleVar();
 }
 
+// The first time sketch runs: "make an account or log in" (you can skip it).
+void welcomeWindow() {
+    if (!account::ready() || !account::showWelcome() || account::loggedIn()) return;
+    auto& c = cfg();
+    auto const& t = theme::live();
+    float s = ui::sc();
+    auto* vp = ImGui::GetMainViewport();
+    ImVec2 size(540.f * s, util::minv(560.f * s, vp->Size.y * 0.9f));
+    ImGui::SetNextWindowPos(v2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.5f), ImGuiCond_Always, v2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(size);
+    ImGui::SetNextWindowFocus();  // on top of the menu
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, v2(20.f * s, 16.f * s));
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                             ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
+    ImGui::Begin("##sketchwelcome", nullptr, flags);
+    auto* dl = ImGui::GetWindowDrawList();
+    ImVec2 a = ImGui::GetWindowPos(), b(a.x + size.x, a.y + size.y);
+    float R = c.rounding * s;
+    dl->AddRectFilled(v2(a.x + 5.f * s, a.y + 7.f * s), v2(b.x + 5.f * s, b.y + 7.f * s), theme::col(t.outline, 0.35f), R);
+    dl->AddRectFilledMultiColor(a, b, theme::col(t.panel), theme::col(t.panel), theme::col(t.panel2), theme::col(t.panel2));
+    ui::sketchRect(dl, a, b, theme::col(t.outline), c.outline * s * 1.1f, R, 0x5E1Cu);
+
+    float fs = ImGui::GetFontSize();
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ui::text(dl, p, theme::col(t.text), "Welcome to sketch!", nullptr, fs * 1.45f);
+    ImGui::Dummy(v2(1.f, fs * 1.55f));
+    ImGui::PushTextWrapPos(0.f);
+    ImGui::TextUnformatted("Make a free sketch account or log in. You'll stay logged in on this PC. Later you can connect "
+                           "Discord (optional) to get stuff for your role in the sketch server.");
+    ImGui::PopTextWrapPos();
+    ui::spacing(4);
+    accountForm("welcome");
+    accountStatus();
+    ui::spacing(4);
+    if (ui::button("Not now##welcomeskip", v2(-1.f, ui::rowH() * 1.1f))) {
+        account::closeWelcome();
+        account::clearStatus();
+        overlay::toast("No problem! You can log in any time in the Account tab.", overlay::Info);
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
+
 void draw() {
     auto& io = ImGui::GetIO();
     float dt = io.DeltaTime;
@@ -1869,9 +2248,11 @@ void draw() {
     theme::update(dt);
     theme::applyStyle();
 
+    account::tick();
     overlay::draw(dt);
     savePrompt();
     rayWarning();
+    welcomeWindow();
 
     // fade: quick and simple. pop: a bouncy spring that overshoots a little.
     float target = g_open ? 1.f : 0.f;

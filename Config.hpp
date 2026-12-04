@@ -81,6 +81,9 @@ struct MenuConfig {
     ThemeColors custom = sketchColors();
     char bhKey[96] = "";       // Black Hole theme: the code from the sketch Discord
     char bhProof[24] = "";     // Black Hole theme: saved once the code was right
+    char riftCode[16] = "";    // Dimension Rift: the 8-digit code from #support
+    char riftProof[24] = "";   // Dimension Rift: saved once the code server said yes (only works on this PC)
+    char riftDevice[40] = "";  // Dimension Rift: a made-up id for this PC, only if Windows has none
 
     // ---- bot --------------------------------------------------------------
     int botMode = 1;  // 0 = macro (clicks only), 1 = replay (clicks + frame fixes)
@@ -164,7 +167,9 @@ struct MenuConfig {
     int percentDecimals = 2;
     bool vision = false;         // Sketch Vision: the whole game looks hand-drawn
     bool visionWiggle = true;    // Sketch Vision lines wiggle 12 times a second
-    int visionStyle = 0;         // 0 Pencil, 1 Pen, 2 Crayon, 3 Static, 4 Metallic, 5 Hell, 6 Ray
+    int visionStyle = 0;         // 0 Pencil, 1 Pen, 2 Crayon, 3 Static, 4 Metallic, 5 Hell, 6 Ray, 7 Chalkboard,
+                                 // 8 Neon, 9 Watercolor, 10 Pixel, 11 Manga, 12 Glitch, 13 Underwater, 14 Matrix,
+                                 // 15 Dimension Rift (code only)
     int visionKey = -1;
     bool deathMarkers = false;
     bool clickMarkers = false;

@@ -20,6 +20,7 @@ bool hideInScene(cocos2d::CCDrawNode* node);  // hit borders etc. skip the sketc
 
 void onDeath(PlayerObject* player);  // icon -> chalk dust, then an eraser wipes the spot
 void onWin();                        // gold star sticker
+void onClick(PlayerObject* player);  // you clicked: Manga draws speed lines behind you
 void onRestart();                    // respawn / restart: icons come back, effects cleared
 void onLevelGone();                  // level opened or closed: just forget everything
 

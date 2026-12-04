@@ -36,4 +36,14 @@ std::string downloads() {
     return out;
 }
 
+std::string machineId() {
+    // HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid: made when Windows was installed
+    wchar_t buf[128] = {};
+    DWORD size = sizeof(buf);
+    LSTATUS r = RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Cryptography", L"MachineGuid",
+                             RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr, buf, &size);
+    if (r != ERROR_SUCCESS) return {};
+    return narrow(buf);
+}
+
 }  // namespace winpaths

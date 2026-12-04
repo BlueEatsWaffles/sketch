@@ -3,7 +3,7 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-project(Sketch VERSION 1.43.0)
+project(Sketch VERSION 1.45.0)
 
 file(GLOB SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
 add_library(${PROJECT_NAME} SHARED ${SOURCES})
@@ -27,8 +27,8 @@ target_link_libraries(${PROJECT_NAME} imgui-cocos)
 
 if (WIN32)
     # shell32 = open folders/links, opengl32 = read the screen,
-    # mf* + ole32 = Windows' built-in video encoder (the "Built-in" renderer)
-    target_link_libraries(${PROJECT_NAME} shell32 opengl32 mfplat mfreadwrite mfuuid ole32)
+    # mf* + ole32 = Windows' built-in video encoder (the "Built-in" renderer), advapi32 = this PC's id
+    target_link_libraries(${PROJECT_NAME} shell32 opengl32 mfplat mfreadwrite mfuuid ole32 advapi32)
 endif()
 
 setup_geode_mod(${PROJECT_NAME})

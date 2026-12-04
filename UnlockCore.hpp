@@ -13,4 +13,10 @@ bool codeMatches(std::string const& typed, char const* hash);
 std::string proofFor(std::string const& key);        // saved next to the code once it was right
 bool isUnlocked(char const* key, char const* proof);
 
+// Dimension Rift: an 8-digit code from a ticket in #support, checked by the Number Generator server.
+std::string riftDigits(std::string const& s);         // "1234 5678" -> "12345678" (only numbers)
+std::string deviceTag(std::string const& raw);        // this PC's id, scrambled (the real id never leaves the PC)
+std::string riftProof(std::string const& code, std::string const& device);  // saved once the server said yes
+bool riftUnlocked(char const* code, char const* proof, std::string const& device);
+
 }  // namespace unlockcore

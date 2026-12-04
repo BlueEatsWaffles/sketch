@@ -40,3 +40,40 @@ jobs:
         with:
           name: Build Output
           path: ${{ steps.build.outputs.build-output }}
+
+  # Big updates (like v1.40 -> v1.50) get posted to #archives automatically.
+  # Claude sets archive-this-update.txt to "yes" for big updates and "no" for small ones / bug fixes.
+  # Needs a GitHub secret called ARCHIVES_WEBHOOK (a webhook for #archives). No secret = this step just skips.
+  archive:
+    name: Post big updates to #archives
+    runs-on: ubuntu-latest
+    needs: ["package"]
+    permissions:
+      contents: write   # to leave a small "archived-v1.50" tag, so each version is only posted once
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Build Output
+          path: out
+
+      - name: Post to #archives
+        env:
+          WEBHOOK: ${{ secrets.ARCHIVES_WEBHOOK }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then echo "No ARCHIVES_WEBHOOK secret yet, skipping."; exit 0; fi
+          if ! grep -qi '^yes' archive-this-update.txt 2>/dev/null; then echo "Small update, not archiving."; exit 0; fi
+          VER=$(python3 -c "import json; print(json.load(open('mod.json'))['version'])")
+          GD=$(python3 -c "import json; g=json.load(open('mod.json'))['gd']; print(g.get('win', '') if isinstance(g, dict) else g)")
+          SHORT=$(echo "$VER" | sed -E 's/^v?([0-9]+)\.([0-9]{2,})\.0$/v\1.\2/; s/^([0-9])/v\1/')
+          TAG="archived-$SHORT"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then echo "$SHORT is already in #archives."; exit 0; fi
+          GEODE=$(find out -name '*.geode' | head -n 1)
+          if [ -z "$GEODE" ]; then echo "No .geode file was built."; exit 1; fi
+          cp "$GEODE" "sketch $SHORT.geode"
+          curl --fail -sS -F "payload_json={\"content\":\"**sketch $SHORT** (GD $GD)\"}" -F "files[0]=@sketch $SHORT.geode" "$WEBHOOK"
+          git tag "$TAG"
+          git push origin "$TAG"
+          echo "Posted sketch $SHORT to #archives."

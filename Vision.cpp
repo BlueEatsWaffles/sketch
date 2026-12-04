@@ -1,5 +1,6 @@
 #include "Vision.hpp"
 #include "Config.hpp"
+#include "Unlock.hpp"
 #include "Visuals.hpp"
 #include "VisionShaders.hpp"
 #include <Geode/Geode.hpp>
@@ -20,9 +21,11 @@ struct Style {
     float p1[4];
     float ink[3];
     float crayon;
-    float mode = 0.f;  // 0 notebook, 1 Static (old TV), 2 Metallic, 3 Hell, 4 Ray
+    float mode = 0.f;  // 0 notebook, 1 Static, 2 Metallic, 3 Hell, 4 Ray, 5 Chalkboard, 6 Neon, 7 Watercolor,
+                       // 8 Pixel, 9 Manga, 10 Glitch, 11 Underwater, 12 Matrix, 13 Dimension Rift
 };
-constexpr int kStyleCount = 7;
+constexpr int kStyleCount = 16;
+constexpr int kRiftStyle = 15;  // Dimension Rift: only with a code (unlock::rift)
 constexpr Style kStyles[kStyleCount] = {
     // Pencil: soft gray lines, colored-pencil colors
     {{1.2f, 0.06f, 0.22f, 0.88f}, {0.45f, 0.78f, 0.55f, 0.45f}, {48 / 255.f, 48 / 255.f, 56 / 255.f}, 0.f},
@@ -38,13 +41,31 @@ constexpr Style kStyles[kStyleCount] = {
     {{1.4f, 0.05f, 0.20f, 1.00f}, {0.0f, 0.90f, 0.50f, 0.20f}, {255 / 255.f, 110 / 255.f, 30 / 255.f}, 0.f, 3.f},
     // Ray: the real picture with RTX-style light: rays, soft shadows, reflections, bounce light, glow (heavy!)
     {{1.8f, 0.06f, 0.22f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, {30 / 255.f, 30 / 255.f, 30 / 255.f}, 0.f, 4.f},
+    // Chalkboard: colored chalk on a green board in a wooden frame
+    {{1.4f, 0.06f, 0.22f, 0.95f}, {0.0f, 0.0f, 0.50f, 0.40f}, {240 / 255.f, 240 / 255.f, 235 / 255.f}, 0.f, 5.f},
+    // Neon: glowing tubes in the level's own colors, on black
+    {{1.2f, 0.06f, 0.22f, 1.00f}, {0.0f, 0.0f, 0.0f, 0.0f}, {235 / 255.f, 230 / 255.f, 255 / 255.f}, 0.f, 6.f},
+    // Watercolor: wet paint bleeding on white art paper
+    {{1.2f, 0.06f, 0.22f, 0.80f}, {0.30f, 0.0f, 0.0f, 0.30f}, {90 / 255.f, 90 / 255.f, 100 / 255.f}, 0.f, 7.f},
+    // Pixel: chunky retro pixels in the level's colors
+    {{6.0f, 0.08f, 0.25f, 1.00f}, {0.0f, 0.0f, 0.0f, 0.0f}, {20 / 255.f, 20 / 255.f, 20 / 255.f}, 0.f, 8.f},
+    // Manga: black and white, halftone dots, speed lines when you click, panel border
+    {{1.3f, 0.06f, 0.20f, 1.00f}, {0.0f, 0.0f, 0.45f, 0.0f}, {15 / 255.f, 15 / 255.f, 18 / 255.f}, 0.f, 9.f},
+    // Glitch: a broken screen, all the time
+    {{1.0f, 0.06f, 0.22f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, {30 / 255.f, 30 / 255.f, 30 / 255.f}, 0.f, 10.f},
+    // Underwater: tropical water, light ripples, wavy screen
+    {{1.0f, 0.06f, 0.22f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, {20 / 255.f, 60 / 255.f, 70 / 255.f}, 0.f, 11.f},
+    // Matrix: the level made of falling green code
+    {{4.0f, 0.11f, 0.32f, 1.00f}, {0.0f, 0.0f, 0.0f, 0.0f}, {60 / 255.f, 255 / 255.f, 110 / 255.f}, 0.f, 12.f},
+    // Dimension Rift: the level shatters over a glowing void (special: code only)
+    {{1.0f, 0.06f, 0.22f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, {220 / 255.f, 120 / 255.f, 255 / 255.f}, 0.f, 13.f},
 };
 
 enum StatsU { S_TEX, S_PX, S_BLOCK, S_OVER, S_HASOVER };
 enum BlurU { B_TEX, B_DIR };
 enum SketchU {
     K_TEX, K_STATS, K_RES, K_K, K_SEED, K_P0, K_P1, K_INK, K_CRAYON, K_OVER, K_HASOVER,
-    K_ERASE, K_ERASER, K_STAR, K_STAR2, K_POOF, K_POOFCOL, K_MODE, K_TIME, K_COUNT
+    K_ERASE, K_ERASER, K_STAR, K_STAR2, K_POOF, K_POOFCOL, K_MODE, K_TIME, K_CLICK, K_COUNT
 };
 
 struct Prog {
@@ -83,6 +104,10 @@ struct Fx {
     double winTime = 0;
     PlayLayer* level = nullptr;  // the level the hidden players belong to
     std::vector<PlayerObject*> hidden;
+    // the last click (Manga speed lines follow the player who jumped)
+    PlayerObject* clicker = nullptr;
+    PlayLayer* clickLevel = nullptr;
+    double clickTime = -100.0;
 };
 Fx fx;
 
@@ -151,7 +176,7 @@ void setup() {
               makeProgram(g.blur, shaders::kBlur, {"u_tex", "u_dir"}) &&
               makeProgram(g.sketch, shaders::kSketch,
                           {"u_tex", "u_stats", "u_res", "u_k", "u_seed", "u_p0", "u_p1", "u_ink", "u_crayon", "u_over",
-                           "u_hasOver", "u_erase", "u_eraser", "u_star", "u_star2", "u_poof", "u_poofCol", "u_mode", "u_time"});
+                           "u_hasOver", "u_erase", "u_eraser", "u_star", "u_star2", "u_poof", "u_poofCol", "u_mode", "u_time", "u_click"});
     glUseProgram(static_cast<GLuint>(prog));
     if (!ok) {
         g.broken = true;
@@ -278,6 +303,25 @@ void effectUniforms(Prog const& p, int w, int h, float k) {
     glUniform4f(p.u[K_STAR2], star2[0], star2[1], star2[2], star2[3]);
     glUniform4f(p.u[K_POOF], poof[0], poof[1], poof[2], poof[3]);
     glUniform3f(p.u[K_POOFCOL], fx.deathColor.r / 255.f, fx.deathColor.g / 255.f, fx.deathColor.b / 255.f);
+
+    // where the player is right now and how long ago they clicked (only the first moment matters)
+    float click[4] = {0.f, 0.f, -1.f, 0.f};
+    float since = static_cast<float>(g_clock - fx.clickTime);
+    PlayerObject* cp = fx.clicker;
+    if (cp && since >= 0.f && since < 0.5f && fx.clickLevel == GameManager::sharedState()->m_playLayer && cp->getParent() &&
+        win.width > 0.f && win.height > 0.f) {
+        CCNode* par = cp->getParent();
+        CCPoint at = par->convertToWorldSpace(cp->getPosition());
+        CCRect r = cp->boundingBox();
+        CCPoint a = par->convertToWorldSpace(ccp(r.getMinX(), r.getMinY()));
+        CCPoint b = par->convertToWorldSpace(ccp(r.getMaxX(), r.getMaxY()));
+        float size = std::max(std::fabs(b.x - a.x), std::fabs(b.y - a.y)) / win.height * h;
+        click[0] = at.x / win.width * w;
+        click[1] = at.y / win.height * h;
+        click[2] = since;
+        click[3] = std::clamp(size, 20.f * k, 140.f * k);
+    }
+    glUniform4f(p.u[K_CLICK], click[0], click[1], click[2], click[3]);
 }
 
 // Everything we touch gets put back exactly, so cocos2d's GL state cache stays right.
@@ -500,7 +544,9 @@ void process(Surf& S) {
     glBindTexture(GL_TEXTURE_2D, S.stat[0]);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, S.scene);
-    Style const& st = kStyles[std::clamp(cfg().visionStyle, 0, kStyleCount - 1)];
+    int si = std::clamp(cfg().visionStyle, 0, kStyleCount - 1);
+    if (si == kRiftStyle && !unlock::rift()) si = 0;  // Dimension Rift needs its code
+    Style const& st = kStyles[si];
     Prog const& P = g.sketch;
     glUniform1i(P.u[K_TEX], 0);
     glUniform1i(P.u[K_STATS], 1);
@@ -567,6 +613,13 @@ void onWin() {
     if (!cfg().vision) return;
     fx.win = true;
     fx.winTime = g_clock;
+}
+
+void onClick(PlayerObject* player) {
+    if (!cfg().vision || !player) return;
+    fx.clicker = player;
+    fx.clickLevel = GameManager::sharedState()->m_playLayer;
+    fx.clickTime = g_clock;
 }
 
 void onRestart() {

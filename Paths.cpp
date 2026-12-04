@@ -22,5 +22,6 @@ std::filesystem::path game() { return toStd(dirs::getGameDir()); }
 std::filesystem::path gdSave() { return toStd(dirs::getSaveDir()); }
 std::filesystem::path modsSave() { return toStd(dirs::getModsSaveDir()); }
 std::filesystem::path modsConfig() { return toStd(dirs::getModConfigDir()); }
+std::filesystem::path package() { return toStd(Mod::get()->getPackagePath()); }
 
 }  // namespace paths

@@ -2,6 +2,7 @@
 #include "Paths.hpp"
 #include "Theme.hpp"
 #include "UnlockCore.hpp"
+#include "Account.hpp"
 #include "Util.hpp"
 
 #include <Geode/Geode.hpp>
@@ -44,7 +45,7 @@ template <class V>
 void visitAll(MenuConfig& c, V& v) {
 #define F(x) v(std::string(#x), c.x)
     // menu
-    F(menuKey); F(uiScale); F(animSpeed); F(themeIndex); F(themePresets); F(bhKey); F(bhProof); F(fontIndex); F(sketchy); F(sketchAmount); F(doubleLines); F(lineBoil);
+    F(menuKey); F(uiScale); F(animSpeed); F(themeIndex); F(themePresets); F(bhKey); F(bhProof); F(riftCode); F(riftProof); F(riftDevice); F(fontIndex); F(sketchy); F(sketchAmount); F(doubleLines); F(lineBoil);
     F(paintBlob); F(pencilShading); F(tape); F(doodles); F(bounce); F(cascade); F(outline); F(rounding); F(softCursor); F(toasts);
     // bot
     F(botMode); F(fixInterval); F(blockInputOnPlay); F(autoStopAtEnd); F(macroName); F(importOffset); F(importDir); F(frameStepper);
@@ -165,7 +166,7 @@ std::string& lastSaved() {
 void sanitize(MenuConfig& c) {
     using util::clamp;
     c.uiScale = clamp(c.uiScale, 0.6f, 2.0f);
-    c.visionStyle = clamp(c.visionStyle, 0, 6);
+    c.visionStyle = clamp(c.visionStyle, 0, 15);  // 15 = Dimension Rift (Vision/Gui fall back to Pencil if it's locked)
     c.animSpeed = clamp(c.animSpeed, 0.f, 3.f);
     c.outline = clamp(c.outline, 1.f, 6.f);
     c.rounding = clamp(c.rounding, 0.f, 16.f);
@@ -202,7 +203,7 @@ void sanitize(MenuConfig& c) {
     c.slowmoSpeed = clamp(c.slowmoSpeed, 0.05f, 1.f);
     c.inputScale = clamp(c.inputScale, 0.5f, 2.5f);
     c.custom.patternKind = clamp(c.custom.patternKind, 0, static_cast<int>(PatCount) - 1);
-    bool bhOwned = unlockcore::isUnlocked(c.bhKey, c.bhProof);
+    bool bhOwned = unlockcore::isUnlocked(c.bhKey, c.bhProof) || account::perkBlackHole();
     if (c.custom.patternKind == PatBlackHole && !bhOwned) c.custom.patternKind = PatStars;
     // themes: when a new one is added, "Custom" moves one place down - keep it picked
     int n = theme::customIndex();
