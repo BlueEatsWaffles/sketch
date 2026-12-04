@@ -20,6 +20,9 @@ A hand-drawn, notebook-style mod menu. Press **Tab** to open it (change the key 
 - **Labels**: FPS, CPS, FPS graph, input display, noclip accuracy, deaths, clock, cheat indicator...
 - **Themes**: 30 themes plus your own, page patterns, neon glow, pencil sketch look and bouncy animations
 - **Black Hole theme**: an animated black hole on your menu page. Free with the code from the sketch Discord.
+- **Instant replay**: sketch records in the background. Press F11 and the last 30 seconds to 5 minutes become a video
+  (720p, game sound + your mic). Light on slower PCs, and clips get a "CHEATS ON" stamp if a hack is on
+- **Light mode**: on slower PCs sketch turns itself down (Sketch Vision drawn smaller, fewer menu effects)
 - **Accounts**: make a free sketch account (you stay logged in on your PC) and switch between accounts. Connect Discord if you want:
   Moderators get Black Hole and Dimension Rift automatically, and Creators get everything plus the Versions tab
 

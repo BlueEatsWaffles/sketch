@@ -1,7 +1,9 @@
 #include "Vision.hpp"
+#include "Clips.hpp"
 #include "Config.hpp"
 #include "Unlock.hpp"
 #include "Visuals.hpp"
+#include "Util.hpp"
 #include "VisionShaders.hpp"
 #include <Geode/Geode.hpp>
 #include <Geode/modify/CCDrawNode.hpp>
@@ -78,7 +80,8 @@ struct Prog {
 struct Surf {
     GLuint scene = 0, stat[2] = {0, 0}, fbo[2] = {0, 0};
     GLuint over = 0, ofbo = 0;  // the player(s) drawn alone (for the outline)
-    int w = 0, h = 0, sw = 0, sh = 0;
+    GLuint lite = 0, lfbo = 0;  // Light mode: the sketch drawn smaller, then stretched (much less work)
+    int w = 0, h = 0, sw = 0, sh = 0, lw = 0, lh = 0;
 };
 
 struct State {
@@ -204,6 +207,8 @@ void freeSurf(Surf& S) {
     if (S.over) glDeleteTextures(1, &S.over);
     if (S.fbo[0]) glDeleteFramebuffers(2, S.fbo);
     if (S.ofbo) glDeleteFramebuffers(1, &S.ofbo);
+    if (S.lite) glDeleteTextures(1, &S.lite);
+    if (S.lfbo) glDeleteFramebuffers(1, &S.lfbo);
     S = Surf{};
 }
 
@@ -474,13 +479,31 @@ void process(Surf& S) {
     glGetIntegerv(GL_VIEWPORT, vp);
     int vx = vp[0], vy = vp[1], w = vp[2], h = vp[3];
     if (w < 16 || h < 16) return;
+    // Light mode (slower PCs): draw the sketch at 2/3 size on screen, then stretch it (videos stay full size)
+    bool lite = cfg().lightMode && &S == &g.screen && glBlitFramebuffer != nullptr;
+    int lw = lite ? util::maxv(16, (w * 2 / 3) & ~1) : w;
+    int lh = lite ? util::maxv(16, (h * 2 / 3) & ~1) : h;
     {
         Saved s0;  // making textures binds things; put them back for cocos2d
         s0.save();
         glActiveTexture(GL_TEXTURE0);
         bool ok = resize(S, w, h);
+        if (ok && lite && (S.lw != lw || S.lh != lh || !S.lite)) {
+            if (S.lite) glDeleteTextures(1, &S.lite);
+            if (!S.lfbo) glGenFramebuffers(1, &S.lfbo);
+            S.lite = makeTex(lw, lh);
+            glBindFramebuffer(GL_FRAMEBUFFER, S.lfbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, S.lite, 0);
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) lite = false;
+            S.lw = lw;
+            S.lh = lh;
+        }
         s0.restore();
         if (!ok) return;
+    }
+    if (!lite) {
+        lw = w;
+        lh = h;
     }
 
     // the player(s) alone, drawn by cocos2d itself into our picture
@@ -536,9 +559,11 @@ void process(Surf& S) {
         drawQuad();
     }
 
-    // 4. draw the sketch over the frame
-    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(target));
-    glViewport(vx, vy, w, h);
+    // 4. draw the sketch over the frame (Light mode: into the smaller picture first)
+    float lk = lh / 1080.f;
+    glBindFramebuffer(GL_FRAMEBUFFER, lite ? S.lfbo : static_cast<GLuint>(target));
+    if (lite) glViewport(0, 0, lw, lh);
+    else glViewport(vx, vy, w, h);
     glUseProgram(g.sketch.id);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, S.stat[0]);
@@ -550,8 +575,8 @@ void process(Surf& S) {
     Prog const& P = g.sketch;
     glUniform1i(P.u[K_TEX], 0);
     glUniform1i(P.u[K_STATS], 1);
-    glUniform2f(P.u[K_RES], static_cast<float>(w), static_cast<float>(h));
-    glUniform1f(P.u[K_K], k);
+    glUniform2f(P.u[K_RES], static_cast<float>(lw), static_cast<float>(lh));
+    glUniform1f(P.u[K_K], lk);
     glUniform1f(P.u[K_SEED], wiggleSeed());
     glUniform4f(P.u[K_P0], st.p0[0], st.p0[1], st.p0[2], st.p0[3]);
     glUniform4f(P.u[K_P1], st.p1[0], st.p1[1], st.p1[2], st.p1[3]);
@@ -561,8 +586,15 @@ void process(Surf& S) {
     glUniform1f(P.u[K_TIME], static_cast<float>(std::fmod(g_clock, 1000.0)));  // kept small so it stays smooth
     glUniform1i(P.u[K_OVER], 2);
     glUniform1f(P.u[K_HASOVER], hasOver ? 1.f : 0.f);
-    effectUniforms(P, w, h, k);
+    effectUniforms(P, lw, lh, lk);
     drawQuad();
+    if (lite) {
+        // stretch the smaller sketch over the whole game picture
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, S.lfbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(target));
+        glBlitFramebuffer(0, 0, lw, lh, vx, vy, vx + w, vy + h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(target));
+    }
 
     s.restore();
 
@@ -667,12 +699,14 @@ class $modify(SKVisionView, CCEGLView) {
 
     void swapBuffers() {
         vision::frame();
+        clips::frame();  // instant replay grabs the picture here (Sketch Vision yes, the menu no)
         CCEGLView::swapBuffers();
     }
 
     // going fullscreen can remake the window's graphics, so let go of ours first
     void toggleFullScreen(bool fullscreen, bool borderless, bool fix) {
         vision::reset();
+        clips::reset();
         CCEGLView::toggleFullScreen(fullscreen, borderless, fix);
     }
 };

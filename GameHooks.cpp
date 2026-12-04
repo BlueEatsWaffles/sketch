@@ -6,6 +6,7 @@
 #include "Render.hpp"
 #include "Stats.hpp"
 #include "Vision.hpp"
+#include "Clips.hpp"
 #include "Visuals.hpp"
 
 #include <Geode/Geode.hpp>

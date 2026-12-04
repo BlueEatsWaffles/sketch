@@ -217,6 +217,19 @@ struct MenuConfig {
     int restartKey = 'R';
     int practiceKey = -1;
     int screenshotKey = 0x78;   // F9
+    // instant replay: records in the background, the clip key saves the last bit as a video
+    bool clipOn = false;
+    int clipKeep = 2;           // 0 = 30 s, 1 = 1 min, 2 = 2 min, 3 = 5 min
+    int clipKey = 0x7A;         // F11
+    int clipRes = 1;            // 0 = 480p, 1 = 720p, 2 = 1080p
+    int clipFps = 0;            // 0 = 30 FPS, 1 = 60 FPS
+    bool clipGame = true;       // the game's sound
+    bool clipMic = false;       // your microphone
+    float clipGameVol = 1.f;
+    float clipMicVol = 1.f;
+    // Light mode: lighter on slower PCs (Sketch Vision drawn smaller, fewer menu effects)
+    bool lightMode = false;
+    bool lightChecked = false;  // sketch already checked once if this PC is a slower one
     bool muteUnfocused = false;
 
     // ---- render (video maker) --------------------------------------------

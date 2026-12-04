@@ -112,6 +112,15 @@ paint blob with pencil shading, tape on the corners, little doodles, marker thic
 between tabs, titles and underlines write themselves, rows slide in one after another, checkboxes pop and
 squish, theme cards pop in, themes fade into each other. **Bounciness** slider: 0 = smooth, 2 = super bouncy.
 
+**Instant replay** (new, Render tab): turn on "Record in the background" and sketch keeps the last 30 s / 1 / 2 / 5
+minutes of the game on disk (Windows' own encoder, on the graphics chip when it can). Press **F11** (or your own key)
+and that bit becomes one .mp4 in the Clips folder: real gameplay in real time, 480p / 720p / 1080p, 30 or 60 FPS,
+game sound and your microphone. If a hack like noclip is on, the clip gets a red "CHEATS ON" stamp burned in.
+
+**Light mode** (new, Extra tab): for slower PCs (like 4 GB of memory or a basic Intel graphics chip). sketch turns it on
+by itself the first time on a PC like that: Sketch Vision draws at 2/3 size and gets stretched (much less work), the
+heavy menu effects turn off, and clips stay at 720p, 30 FPS.
+
 **Accounts** (new, Account tab): the first time sketch starts, it asks you to make a free account or log in
 (or press **Not now**). You stay logged in on that PC, and you can keep several accounts and switch between them.
 Your password never leaves your PC as-is: sketch scrambles it first. Connecting Discord is optional - if you do,
@@ -133,7 +142,7 @@ Big updates (like v1.40 -> v1.50) are posted to #archives automatically by the b
 You need a free GitHub account. GitHub's computers build the mod for you.
 There are **no folders** to upload, just files.
 
-1. Unzip the zip I sent (for example `sketch v1.45.zip`).
+1. Unzip the zip I sent (for example `sketch v1.451.zip`).
 2. On github.com, tap **+** (top right), then **New repository**. Name it `sketchbook-menu`,
    tick **Add a README file**, and tap **Create repository**.
 3. Tap **Add file**, then **Upload files**. Pick **all the files** from the unzipped folder

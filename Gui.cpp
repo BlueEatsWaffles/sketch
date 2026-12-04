@@ -1,4 +1,5 @@
 #include "Gui.hpp"
+#include "Clips.hpp"
 #include "Account.hpp"
 #include "BlackHole.hpp"
 #include "Bot.hpp"
@@ -1018,6 +1019,44 @@ void bitrateRows(bool ffmpeg) {
     ui::note(b);
 }
 
+// Instant replay: records in the background, the clip key saves the last bit as a video
+void instantReplay() {
+    auto& c = cfg();
+    float s = ui::sc();
+    float gap = ImGui::GetStyle().ItemSpacing.x;
+    ui::section("Instant replay");
+    ui::toggle("Record in the background", &c.clipOn,
+               "sketch keeps recording the game. Press the clip key to save the last bit as a video. Great for "
+               "completions: no OBS needed, and it's light on slower PCs.");
+    if (ui::subBegin("##clipsub", c.clipOn)) {
+        ui::keybind("Clip key (save the last bit)", &c.clipKey);
+        static char const* const keep[] = {"30 sec", "1 min", "2 min", "5 min"};
+        ui::segmented("##clipkeep", &c.clipKeep, keep, 4);
+        static char const* const res[] = {"480p", "720p", "1080p"};
+        ui::segmented("##clipres", &c.clipRes, res, 3);
+        static char const* const fps[] = {"30 FPS", "60 FPS"};
+        ui::segmented("##clipfps", &c.clipFps, fps, 2);
+        if (c.lightMode && (c.clipRes > 1 || c.clipFps > 0)) ui::note("Light mode is on, so clips stay at 720p, 30 FPS.");
+        ui::toggle("Game sound", &c.clipGame, "The music, sound effects and click sounds.");
+        if (c.clipGame) ui::sliderFloat("Game volume", &c.clipGameVol, 0.f, 2.f, "%.1fx");
+        ui::toggle("Microphone", &c.clipMic, "Records your mic too (your default Windows microphone), so your clicks can be heard.");
+        if (c.clipMic) ui::sliderFloat("Mic volume", &c.clipMicVol, 0.f, 3.f, "%.1fx");
+        std::string st = clips::status();
+        ui::status(clips::recording() ? 2 : (c.clipOn ? 1 : 0), st.c_str(), "");
+        if (ui::button("Open clips folder##clipdir", v2((ImGui::GetContentRegionAvail().x - gap) / 2.f, 0))) {
+            std::error_code ec;
+            std::filesystem::create_directories(util::u8path(clips::folder()), ec);
+            render::openFolder(clips::folder());
+        }
+        ImGui::SameLine();
+        if (ui::button("Save a clip now##clipnow", v2(-1.f, 0), true)) clips::save();
+        ui::note("Clips are the real game in real time (with Sketch Vision if it's on, without the sketch menu). "
+                 "If a hack like noclip is on, the clip gets a red \"CHEATS ON\" stamp.");
+        ui::subEnd();
+    }
+    (void)s;
+}
+
 void tabRender() {
     auto& c = cfg();
     float s = ui::sc();
@@ -1026,6 +1065,7 @@ void tabRender() {
         g_autoChecked = true;
         render::runCheck();
     }
+    instantReplay();
     bool ffm = (c.rEngine == render::FFmpeg);
 
     ui::section("Pick a renderer");
@@ -1247,6 +1287,14 @@ void tabExtra() {
     ui::toggle("No screen fade", &c.noTransition, "Menus switch instantly.");
     ui::toggle("Unlock all icons & colors", &c.unlockAll, "Lets you pick any icon or color in the garage.");
     ui::toggle("Mute when I click away", &c.muteUnfocused, "The game goes quiet when it's not the window you're using.");
+
+    ui::section("Performance");
+    bool light = c.lightMode;
+    if (ui::toggle("Light mode (slower PCs)", &light,
+                   "Sketch Vision draws a bit smaller (much less work for the graphics chip), the heavy menu effects turn off, "
+                   "and clips stay at 720p, 30 FPS."))
+        clips::setLight(light);
+    if (c.lightMode) ui::note("Light mode is on. Turn it off if your PC is fast and you want the sharpest Sketch Vision.");
 
     ui::section("Screenshots");
     ui::keybind("Screenshot key", &c.screenshotKey);

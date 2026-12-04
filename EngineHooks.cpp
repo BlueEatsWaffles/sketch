@@ -19,6 +19,7 @@
 #include <Geode/modify/GameManager.hpp>
 
 #include <imgui-cocos.hpp>
+#include "Clips.hpp"
 
 using namespace geode::prelude;
 
@@ -47,6 +48,7 @@ class $modify(SKScheduler, CCScheduler) {
         CCScheduler::update(dt);
         if (render::active()) render::capture(realDt);
         render::tick(realDt);
+        clips::tick();
     }
 };
 
@@ -81,6 +83,11 @@ bool handleKey(int key, bool down, bool repeat) {
 
     if (key == c.menuKey && !repeat) {
         gui::toggle();
+        return true;
+    }
+
+    if (key == c.clipKey && !repeat) {
+        clips::save();
         return true;
     }
 
