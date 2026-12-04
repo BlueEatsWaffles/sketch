@@ -183,7 +183,7 @@ void redeemRift(std::string code) {
     auto req = geode::utils::web::WebRequest();
     req.header("Content-Type", "application/json");
     req.bodyString("{\"code\":\"" + code + "\",\"device\":\"" + device + "\"}");
-    req.timeout(std::chrono::seconds(15));
+    req.timeout(asp::Duration::fromMillis(15000));
     geode::async::spawn(req.post(std::string(kServerUrl) + "/redeem"), [code, device](geode::utils::web::WebResponse res) {
         g_riftBusy = false;  // this runs back on the game's main thread
         std::string body = res.string().unwrapOr("");

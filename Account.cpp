@@ -171,7 +171,7 @@ void post(std::string const& path, std::string const& json, std::function<void(a
     auto req = web::WebRequest();
     req.header("Content-Type", "application/json");
     req.bodyString(json);
-    req.timeout(std::chrono::seconds(20));
+    req.timeout(asp::Duration::fromMillis(20000));
     geode::async::spawn(req.post(std::string(kServerUrl) + path), [done](web::WebResponse res) {
         ac::Json j;
         bool okJson = ac::parseJson(res.string().unwrapOr(""), j) && j.kind == ac::Json::Object;
@@ -692,7 +692,7 @@ void install(int index) {
     g_install = 1;
     g_installText = "Downloading " + (v.version.empty() ? v.file : v.version) + "...";
     auto req = web::WebRequest();
-    req.timeout(std::chrono::seconds(120));
+    req.timeout(asp::Duration::fromMillis(120000));
     geode::async::spawn(req.get(v.url), [v](web::WebResponse res) {
         if (!res.ok()) {
             g_install = 3;
@@ -752,7 +752,7 @@ std::string const& installedVersion() { return g_installVer; }
 
 void restartGame() {
     saveConfig();
-    geode::utils::game::restart();
+    geode::utils::game::restart(true);
 }
 
 }  // namespace account
