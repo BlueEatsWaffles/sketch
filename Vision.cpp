@@ -20,21 +20,31 @@ struct Style {
     float p1[4];
     float ink[3];
     float crayon;
+    float mode = 0.f;  // 0 notebook, 1 Static (old TV), 2 Metallic, 3 Hell, 4 Ray
 };
-constexpr Style kStyles[3] = {
+constexpr int kStyleCount = 7;
+constexpr Style kStyles[kStyleCount] = {
     // Pencil: soft gray lines, colored-pencil colors
     {{1.2f, 0.06f, 0.22f, 0.88f}, {0.45f, 0.78f, 0.55f, 0.45f}, {48 / 255.f, 48 / 255.f, 56 / 255.f}, 0.f},
     // Pen: clean dark ink, light colors, more hatching
     {{1.0f, 0.07f, 0.20f, 0.95f}, {0.22f, 0.60f, 0.70f, 0.08f}, {24 / 255.f, 26 / 255.f, 40 / 255.f}, 0.f},
     // Crayon: thick waxy lines, bright streaky colors
     {{2.0f, 0.05f, 0.20f, 0.90f}, {0.90f, 1.15f, 0.35f, 0.75f}, {60 / 255.f, 50 / 255.f, 50 / 255.f}, 1.f},
+    // Static: an old black-and-white TV, fuzz and all
+    {{1.1f, 0.06f, 0.22f, 0.95f}, {0.0f, 0.0f, 0.25f, 0.30f}, {235 / 255.f, 235 / 255.f, 235 / 255.f}, 0.f, 1.f},
+    // Metallic: shapes stamped into brushed steel
+    {{1.2f, 0.06f, 0.22f, 0.85f}, {0.20f, 0.55f, 0.40f, 0.20f}, {30 / 255.f, 32 / 255.f, 38 / 255.f}, 0.f, 2.f},
+    // Hell: charred ground, lines glowing like hot coals, embers
+    {{1.4f, 0.05f, 0.20f, 1.00f}, {0.0f, 0.90f, 0.50f, 0.20f}, {255 / 255.f, 110 / 255.f, 30 / 255.f}, 0.f, 3.f},
+    // Ray: the real picture with RTX-style light: rays, soft shadows, reflections, bounce light, glow (heavy!)
+    {{1.8f, 0.06f, 0.22f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, {30 / 255.f, 30 / 255.f, 30 / 255.f}, 0.f, 4.f},
 };
 
 enum StatsU { S_TEX, S_PX, S_BLOCK, S_OVER, S_HASOVER };
 enum BlurU { B_TEX, B_DIR };
 enum SketchU {
     K_TEX, K_STATS, K_RES, K_K, K_SEED, K_P0, K_P1, K_INK, K_CRAYON, K_OVER, K_HASOVER,
-    K_ERASE, K_ERASER, K_STAR, K_STAR2, K_POOF, K_POOFCOL, K_COUNT
+    K_ERASE, K_ERASER, K_STAR, K_STAR2, K_POOF, K_POOFCOL, K_MODE, K_TIME, K_COUNT
 };
 
 struct Prog {
@@ -141,7 +151,7 @@ void setup() {
               makeProgram(g.blur, shaders::kBlur, {"u_tex", "u_dir"}) &&
               makeProgram(g.sketch, shaders::kSketch,
                           {"u_tex", "u_stats", "u_res", "u_k", "u_seed", "u_p0", "u_p1", "u_ink", "u_crayon", "u_over",
-                           "u_hasOver", "u_erase", "u_eraser", "u_star", "u_star2", "u_poof", "u_poofCol"});
+                           "u_hasOver", "u_erase", "u_eraser", "u_star", "u_star2", "u_poof", "u_poofCol", "u_mode", "u_time"});
     glUseProgram(static_cast<GLuint>(prog));
     if (!ok) {
         g.broken = true;
@@ -490,7 +500,7 @@ void process(Surf& S) {
     glBindTexture(GL_TEXTURE_2D, S.stat[0]);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, S.scene);
-    Style const& st = kStyles[std::clamp(cfg().visionStyle, 0, 2)];
+    Style const& st = kStyles[std::clamp(cfg().visionStyle, 0, kStyleCount - 1)];
     Prog const& P = g.sketch;
     glUniform1i(P.u[K_TEX], 0);
     glUniform1i(P.u[K_STATS], 1);
@@ -501,6 +511,8 @@ void process(Surf& S) {
     glUniform4f(P.u[K_P1], st.p1[0], st.p1[1], st.p1[2], st.p1[3]);
     glUniform3f(P.u[K_INK], st.ink[0], st.ink[1], st.ink[2]);
     glUniform1f(P.u[K_CRAYON], st.crayon);
+    glUniform1f(P.u[K_MODE], st.mode);
+    glUniform1f(P.u[K_TIME], static_cast<float>(std::fmod(g_clock, 1000.0)));  // kept small so it stays smooth
     glUniform1i(P.u[K_OVER], 2);
     glUniform1f(P.u[K_HASOVER], hasOver ? 1.f : 0.f);
     effectUniforms(P, w, h, k);

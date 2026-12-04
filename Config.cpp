@@ -165,7 +165,7 @@ std::string& lastSaved() {
 void sanitize(MenuConfig& c) {
     using util::clamp;
     c.uiScale = clamp(c.uiScale, 0.6f, 2.0f);
-    c.visionStyle = clamp(c.visionStyle, 0, 2);
+    c.visionStyle = clamp(c.visionStyle, 0, 6);
     c.animSpeed = clamp(c.animSpeed, 0.f, 3.f);
     c.outline = clamp(c.outline, 1.f, 6.f);
     c.rounding = clamp(c.rounding, 0.f, 16.f);

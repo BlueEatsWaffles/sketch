@@ -786,16 +786,22 @@ bool segmented(char const* idl, int* v, char const* const* items, int count) {
     }
     ImGui::PopID();
 
-    float pos = spring(id, static_cast<float>(*v), 230.f, 14.f);  // the highlight slides and wobbles
+    // when the choice is in another row (two rows sharing one setting), this row shows no highlight
+    bool has = *v >= 0 && *v < count;
+    float pos = spring(id, has ? static_cast<float>(*v) : util::clamp(static_cast<float>(*v), -1.f, static_cast<float>(count)), 230.f, 14.f);
+    float show = spring(id ^ 0x5Eu, has ? 1.f : 0.f, 300.f, 24.f);
     float r = radius() * 0.8f;
     dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), theme::col(t.field), r);
     float cp = util::clamp(pos, -0.15f, static_cast<float>(count) - 0.85f);
     ImVec2 h0(p.x + segW * cp + 3.f * s, p.y + 3.f * s);
     ImVec2 h1(h0.x + segW - 6.f * s, p.y + h - 3.f * s);
-    dl->AddRectFilled(h0, h1, theme::col(t.accent), r * 0.8f);
-    sketchRect(dl, h0, h1, theme::col(t.outline), thick() * 0.6f, r * 0.8f, id ^ 7u);
+    float sa = util::clamp(show, 0.f, 1.f);
+    if (sa > 0.01f) {
+        dl->AddRectFilled(h0, h1, theme::col(t.accent, sa), r * 0.8f);
+        sketchRect(dl, h0, h1, theme::col(t.outline, sa), thick() * 0.6f, r * 0.8f, id ^ 7u);
+    }
     for (int i = 0; i < count; i++) {
-        float closeness = util::clamp(1.f - std::fabs(pos - static_cast<float>(i)), 0.f, 1.f);
+        float closeness = util::clamp(1.f - std::fabs(pos - static_cast<float>(i)), 0.f, 1.f) * sa;
         ImVec2 ts = textSize(items[i]);
         ImVec2 c0(p.x + segW * i, p.y), c1(p.x + segW * (i + 1), p.y + h);
         dl->PushClipRect(c0, c1, true);

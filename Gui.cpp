@@ -37,6 +37,11 @@ namespace gui {
 
 namespace {
 
+// Sketch Vision's Ray style (heavy): picking it shows a warning first
+constexpr int kRayStyle = 6;
+bool g_rayWarn = false;
+int g_rayBefore = 0;
+
 bool g_open = false;
 float g_openT = 0.f;      // 0 = closed, 1 = open (bouncy, can go a bit past 1)
 int g_tab = 0;
@@ -709,14 +714,27 @@ void tabVisual() {
                "Makes the whole game look hand-drawn in a notebook: pencil lines, colored pencil and lined paper. "
                "Only changes the look.");
     if (ui::subBegin("##visionsub", c.vision)) {
+        // two rows, one setting: Pencil / Pen / Crayon, then the special looks
+        int before = c.visionStyle;
         static char const* const styles[] = {"Pencil", "Pen", "Crayon"};
         ui::segmented("##vstyle", &c.visionStyle, styles, 3);
+        static char const* const special[] = {"Static", "Metallic", "Hell", "Ray"};
+        int sp = c.visionStyle - 3;
+        if (ui::segmented("##vstyle2", &sp, special, 4)) c.visionStyle = sp + 3;
+        if (c.visionStyle == kRayStyle && before != kRayStyle) {  // picked Ray: warn first
+            g_rayWarn = true;
+            g_rayBefore = before;
+        }
         static char const* const styleNotes[] = {
             "Pencil: soft gray lines and colored-pencil colors.",
             "Pen: clean dark ink lines, like a comic.",
             "Crayon: thick waxy lines and bright streaky colors.",
+            "Static: an old black-and-white TV, with fuzz, scanlines and flicker.",
+            "Metallic: everything stamped into shiny brushed steel.",
+            "Hell: burnt ground, lines glowing like hot coals, embers and heat shimmer.",
+            "Ray: the real game with RTX-style ray tracing: light rays, soft shadows, shiny reflections and bounce light. Very heavy on your PC!",
         };
-        ui::note(styleNotes[util::clamp(c.visionStyle, 0, 2)]);
+        ui::note(styleNotes[util::clamp(c.visionStyle, 0, 6)]);
         ui::toggle("Wiggly lines", &c.visionWiggle, "The lines wiggle a little, 12 times a second, like a cartoon.");
         ui::note("Busy parts of a level keep only their main lines so they stay easy to read. Your icon gets a dark "
                  "outline, and hit borders stay sharp. Die = chalk dust + eraser, win = gold star. Videos and screenshots look hand-drawn too.");
@@ -1724,6 +1742,55 @@ bool isOpen() { return g_open; }
 bool g_askNaming = false;
 char g_askName[128] = "";
 
+// The Ray style warning: shows once each time you pick Ray.
+void rayWarning() {
+    if (!g_rayWarn) return;
+    auto& c = cfg();
+    if (c.visionStyle != kRayStyle) {
+        g_rayWarn = false;
+        return;
+    }
+    auto const& t = theme::live();
+    float s = ui::sc();
+    float gap = ImGui::GetStyle().ItemSpacing.x;
+    auto* vp = ImGui::GetMainViewport();
+    ImVec2 size(460.f * s, 178.f * s);
+    ImGui::SetNextWindowPos(v2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.32f), ImGuiCond_Always, v2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(size);
+    ImGui::SetNextWindowFocus();  // on top of the menu
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, v2(18.f * s, 16.f * s));
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground |
+                             ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
+    ImGui::Begin("##raywarning", nullptr, flags);
+    auto* dl = ImGui::GetWindowDrawList();
+    ImVec2 a = ImGui::GetWindowPos(), b(a.x + size.x, a.y + size.y);
+    float R = c.rounding * s;
+    dl->AddRectFilled(v2(a.x + 5.f * s, a.y + 7.f * s), v2(b.x + 5.f * s, b.y + 7.f * s), theme::col(t.outline, 0.35f), R);
+    dl->AddRectFilledMultiColor(a, b, theme::col(t.panel), theme::col(t.panel), theme::col(t.panel2), theme::col(t.panel2));
+    ui::sketchRect(dl, a, b, theme::col(t.outline), c.outline * s * 1.1f, R, 0xBA75u);
+
+    float fs = ImGui::GetFontSize();
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ui::text(dl, p, IM_COL32(232, 70, 60, 255), "WARNING", nullptr, fs * 1.45f);
+    ImGui::Dummy(v2(1.f, fs * 1.55f));
+    ImGui::PushTextWrapPos(0.f);  // wrap at the window edge
+    ImGui::TextUnformatted("WARNING: may get very laggy, recommend using Bismuth");
+    ImGui::PopTextWrapPos();
+    ui::spacing(6);
+
+    float bw = (ImGui::GetContentRegionAvail().x - gap) / 2.f;
+    float bh = ui::rowH() * 1.25f;
+    if (ui::button("OK##rayok", v2(bw, bh), true)) g_rayWarn = false;
+    ImGui::SameLine();
+    if (ui::button("Go back##rayback", v2(bw, bh))) {
+        c.visionStyle = g_rayBefore == kRayStyle ? 0 : g_rayBefore;
+        g_rayWarn = false;
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
+
 void savePrompt() {
     if (!predictor::asking()) {
         g_askNaming = false;
@@ -1804,6 +1871,7 @@ void draw() {
 
     overlay::draw(dt);
     savePrompt();
+    rayWarning();
 
     // fade: quick and simple. pop: a bouncy spring that overshoots a little.
     float target = g_open ? 1.f : 0.f;

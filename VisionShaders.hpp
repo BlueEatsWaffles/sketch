@@ -195,6 +195,8 @@ uniform vec4 u_star;         // gold star sticker: x, y (px), size (px), shown (
 uniform vec4 u_star2;        // star: turn (radians), scale, impact lines (0..1)
 uniform vec4 u_poof;         // chalk dust where you died: x, y (px), size (px), time since (s), < 0 = off
 uniform vec3 u_poofCol;      // the player's main color (some of the dust)
+uniform float u_mode;        // 0 notebook (Pencil, Pen, Crayon), 1 Static (old TV), 2 Metallic, 3 Hell, 4 Ray
+uniform float u_time;        // seconds, for the moving parts of Static / Metallic / Hell / Ray
 
 vec3 sv_lift(vec3 c, float dark, float gain) {
     return clamp(mix(c, sqrt(c), dark) * gain, 0.0, 1.0);
@@ -212,6 +214,25 @@ void main() {
     vec2 cell = px / (70.0 * k) + vec2(u_seed * 17.31, u_seed * 9.73);
     vec2 d = vec2(sv_noise(cell), sv_noise(cell + vec2(31.7, 12.9))) - 0.5;
     vec2 uv = v_uv + d * (5.2 * k) / u_res;
+    float tvFrame = floor(u_time * 24.0);  // Static: the fuzz changes 24 times a second
+    if (u_mode > 3.5) uv = v_uv;  // Ray: the real picture, no wobble
+    vec2 crt = v_uv * 2.0 - 1.0;  // Static: where we are on the curved TV glass (-1..1)
+    if (u_mode > 0.5 && u_mode < 1.5) {
+        crt *= 1.0 + vec2(0.035, 0.05) * (crt.yx * crt.yx);
+        uv = crt * 0.5 + 0.5 + (uv - v_uv);
+        // Static: each row of the picture shakes sideways a tiny bit, and now and then a band tears
+        float row = floor(px.y / (4.0 * k));
+        float tear = step(0.96, sv_hash(vec2(tvFrame, 7.7)));
+        float bandY = sv_hash(vec2(tvFrame, 2.1));
+        float inBand = 1.0 - smoothstep(0.0, 0.06, abs(v_uv.y - bandY));
+        uv.x += ((sv_hash(vec2(row, tvFrame)) - 0.5) * 2.0 + tear * inBand * 34.0) * k / u_res.x;
+    }
+    if (u_mode > 2.5 && u_mode < 3.5) {
+        // Hell: heat shimmer rising up the screen
+        float hz = sin(px.y / (23.0 * k) - u_time * 7.0) + 0.5 * sin(px.y / (11.0 * k) + px.x / (57.0 * k) - u_time * 4.3);
+        uv.x += hz * 1.8 * k / u_res.x;
+        uv.y += sin(px.x / (31.0 * k) + u_time * 3.1) * 0.9 * k / u_res.y;
+    }
 
     // 2. how bright / busy this area is; lift dark areas so dim levels still get drawn
     vec4 st = texture2D(u_stats, v_uv);
@@ -295,6 +316,31 @@ void main() {
     paper = mix(paper, vec3(0.62, 0.74, 0.92), 0.35 * rule);
     float marg = sv_down(0.8 * k, 1.6 * k, abs(px.x - 150.0 * k));
     paper = mix(paper, vec3(0.92, 0.55, 0.55), 0.5 * marg);
+    if (u_mode > 0.5 && u_mode < 1.5) {
+        // Static: the dark glass of an old TV
+        paper = vec3(0.075, 0.08, 0.085);
+    } else if (u_mode > 1.5 && u_mode < 2.5) {
+        // Metallic: brushed steel with a soft shine sweeping across now and then
+        float brush = sv_noise(vec2(px.x / (260.0 * k), px.y / (1.1 * k))) * 0.6 + sv_noise(vec2(px.x / (90.0 * k), px.y / (0.6 * k)) + 3.0) * 0.4;
+        vec3 steel = vec3(0.56, 0.585, 0.63) * (0.84 + 0.22 * brush);
+        float sweep = v_uv.x * 0.8 + v_uv.y * 0.5 - fract(u_time * 0.09) * 3.2 + 0.6;
+        steel += vec3(0.20, 0.21, 0.22) * exp(-sweep * sweep * 22.0);
+        steel *= 0.90 + 0.16 * v_uv.y;  // a bit brighter at the top, like light from above
+        paper = steel;
+    } else if (u_mode > 2.5 && u_mode < 3.5) {
+        // Hell: charred ground, glowing cracks, fire rising from below
+        float ash = sv_noise(px / (18.0 * k)) * 0.6 + sv_noise(px / (5.0 * k) + 9.0) * 0.4;
+        vec3 burnt = mix(vec3(0.03, 0.012, 0.01), vec3(0.11, 0.035, 0.022), ash);
+        float cr = abs(sv_noise(px / (65.0 * k) + vec2(0.0, u_time * 0.04)) - 0.5);
+        float crack = sv_down(0.0, 0.016, cr) * (0.55 + 0.45 * sv_noise(px / (25.0 * k) + 2.0)) * smoothstep(0.5, 0.72, sv_noise(px / (150.0 * k) + 5.0));
+        burnt += vec3(0.85, 0.22, 0.03) * crack * (0.45 + 0.2 * sin(u_time * 2.7 + px.x / (90.0 * k)));
+        float flame = sv_noise(vec2(px.x / (55.0 * k), px.y / (38.0 * k) - u_time * 1.7));
+        float fh = clamp(v_uv.y + (flame - 0.5) * 0.22, 0.0, 1.0);
+        burnt += vec3(0.80, 0.20, 0.02) * sv_down(0.0, 0.30, fh) * 0.45;
+        paper = burnt;
+    } else if (u_mode > 3.5) {
+        paper = texture2D(u_tex, v_uv).rgb;
+    }
     vec3 col = paper * wash;
 
     // 7. hatching where shapes are darker or lighter than around them
@@ -312,6 +358,148 @@ void main() {
     float la = line * u_p0.w * (1.0 - u_p1.w * 0.6 * (1.0 - tooth)) * (0.72 + 0.28 * strong);
     vec3 lcol = u_ink * (1.0 - u_p1.x) + hue * 0.6 * u_p1.x;
     col = mix(col, lcol, clamp(la, 0.0, 1.0));
+
+    // 8b. the other looks, built from the same lines, shading and colors
+    float wideEdge = 0.0;
+    if ((u_mode > 0.5 && u_mode < 1.5) || (u_mode > 2.5 && u_mode < 3.5)) {
+        vec2 q = o * 3.0;
+        float b00 = sv_l(uv + vec2(-q.x, -q.y), dark, gain);
+        float b10 = sv_l(uv + vec2(0.0, -q.y), dark, gain);
+        float b20 = sv_l(uv + vec2(q.x, -q.y), dark, gain);
+        float b01 = sv_l(uv + vec2(-q.x, 0.0), dark, gain);
+        float b21 = sv_l(uv + vec2(q.x, 0.0), dark, gain);
+        float b02 = sv_l(uv + vec2(-q.x, q.y), dark, gain);
+        float b12 = sv_l(uv + vec2(0.0, q.y), dark, gain);
+        float b22 = sv_l(uv + vec2(q.x, q.y), dark, gain);
+        float wx = (b20 + 2.0 * b21 + b22) - (b00 + 2.0 * b01 + b02);
+        float wy = (b02 + 2.0 * b12 + b22) - (b00 + 2.0 * b10 + b20);
+        wideEdge = smoothstep(lo, hi, sqrt(wx * wx + wy * wy) * 0.25);
+    }
+    if (u_mode > 0.5 && u_mode < 1.5) {
+        // Static: a black-and-white TV picture with glowing white lines
+        float pic = clamp(lum, 0.0, 1.0);
+        vec3 tv = paper + vec3(0.58) * pow(pic, 1.1) * (0.6 + 0.4 * clamp(wm + shade, 0.0, 1.0));
+        tv = mix(tv, tv * 0.7, ha * 0.5);
+        tv += vec3(0.30) * wideEdge;  // the phosphor glows around bright lines
+        tv = mix(tv, vec3(0.98), clamp(line * (0.85 + 0.15 * strong), 0.0, 1.0));
+        col = tv;
+    } else if (u_mode > 1.5 && u_mode < 2.5) {
+        // Metallic: shapes stamped into the steel (light from the top-left), colors like tinted metal
+        vec3 lw = vec3(0.299, 0.587, 0.114);
+        vec2 G = vec2(dot(gx, lw), dot(gy, lw));
+        float relief = clamp((G.x - G.y) * 0.9, -1.0, 1.0);
+        vec2 bo = vec2(-1.0, 1.0) * (9.0 * k) / u_res;
+        float bevel = texture2D(u_stats, v_uv + bo).r - texture2D(u_stats, v_uv - bo).r;
+        float onThing = 0.25 + 0.75 * smoothstep(0.08, 0.4, shade);  // flat background stays plain steel
+        vec3 tint = mix(vec3(1.0), mix(vec3(0.78), hue, 0.6), clamp(wm, 0.0, 1.0) * u_p1.y * onThing);
+        vec3 m = paper * tint * (0.80 + 0.32 * lum);
+        m += vec3(0.32) * max(relief, 0.0) - vec3(0.30) * max(-relief, 0.0);
+        m += vec3(0.55) * bevel;
+        m = mix(m, m * 0.62, ha * 0.6);
+        m = mix(m, u_ink, clamp(la, 0.0, 1.0) * 0.72);
+        m += vec3(0.30) * pow(clamp(lum, 0.0, 1.0), 6.0);
+        m += vec3(0.40) * relief * max(relief, 0.0);  // sharp glints where an edge faces the light
+        m = (m - 0.5) * 1.08 + 0.5;
+        col = clamp(m, 0.0, 1.0);
+    } else if (u_mode > 2.5 && u_mode < 3.5) {
+        // Hell: fire colors, scorched hatching and lines that glow like hot coals
+        float glow = wideEdge;
+        float heat = clamp(lum * 1.1, 0.0, 1.0);
+        vec3 fire = mix(vec3(0.28, 0.03, 0.015), vec3(0.95, 0.30, 0.04), smoothstep(0.1, 0.6, heat));
+        fire = mix(fire, vec3(1.0, 0.80, 0.35), smoothstep(0.7, 1.0, heat));
+        float onThing = 0.3 + 0.7 * smoothstep(0.08, 0.4, shade);  // flat background stays scorched
+        vec3 h = mix(paper, fire, clamp(wm * u_p1.y * 0.85 * onThing + shade * 0.35 + smoothstep(0.45, 0.95, lum) * 0.8, 0.0, 1.0));
+        h = mix(h, vec3(0.30, 0.025, 0.01), ha * 0.3);
+        // the lines burn: hot spots crawl along them
+        float burn = 0.7 + 0.3 * sv_noise(px / (16.0 * k) + vec2(0.0, -u_time * 3.2)) + 0.1 * sin(u_time * 11.0 + px.x / (40.0 * k));
+        h += vec3(0.75, 0.15, 0.02) * glow * 0.6 * burn;
+        float core = clamp(strong * 0.8 + line * 0.35, 0.0, 1.0) * burn;
+        vec3 lava = mix(vec3(0.95, 0.26, 0.03), vec3(1.0, 0.90, 0.58), clamp(core, 0.0, 1.0));
+        h = mix(h, lava, clamp(line * (0.85 + 0.15 * strong), 0.0, 1.0));
+        col = h;
+    } else if (u_mode > 3.5) {
+        // Ray: the real picture lit by a light up in the sky: soft shadows, light rays, glow
+        vec3 lw = vec3(0.299, 0.587, 0.114);
+        vec2 L = vec2(0.70 + 0.08 * sin(u_time * 0.21), 0.93 + 0.03 * cos(u_time * 0.17));
+        vec3 base = texture2D(u_tex, v_uv).rgb;
+        vec2 toL = L - v_uv;
+        // soft shadows: walk toward the light and see how much solid stuff is in the way
+        // (solid = anything that stands out from the background around it)
+        float occl = 0.0;
+        for (int i = 1; i <= 20; i++) {
+            float f = float(i) / 20.0;
+            vec2 sp = v_uv + toL * (f * f * 0.32);
+            float sl = dot(texture2D(u_tex, sp).rgb, lw);
+            occl += smoothstep(0.06, 0.22, abs(sl - texture2D(u_stats, sp).r)) * (1.0 - f * 0.7);
+        }
+        occl = clamp(occl / 6.0, 0.0, 1.0);
+        float selfSolid = smoothstep(0.06, 0.22, abs(dot(base, lw) - st.r));
+        float shadow = occl * (1.0 - selfSolid);
+        // light rays: bright things between here and the light shine toward you
+        vec3 rays = vec3(0.0);
+        float decay = 1.0;
+        vec2 rs = toL / 48.0;
+        vec2 rp = v_uv + rs * sv_hash(px);  // a random start per pixel hides the steps (fixed, so it doesn't sparkle)
+        for (int i = 0; i < 48; i++) {
+            rp += rs;
+            vec3 rc = texture2D(u_tex, rp).rgb;
+            rays += rc * smoothstep(0.5, 0.95, dot(rc, lw)) * decay;
+            decay *= 0.955;
+        }
+        rays *= 0.13 * (1.0 - 0.7 * st.r);  // bright levels already have plenty of light
+        rays = rays / (1.0 + rays);
+        // which way each edge faces: edges facing the light catch it, the others fall into shade
+        vec2 G = vec2(dot(gx, lw), dot(gy, lw));
+        vec2 dirL = normalize(toL * u_res + 0.0001);
+        float rim = clamp(dot(-G, dirL) * 1.6, -1.0, 1.0) * smoothstep(0.12, 0.45, length(G));  // only real edges
+        vec3 lightCol = vec3(1.0, 0.93, 0.80);
+        float dist = length((v_uv - L) * vec2(u_res.x / u_res.y, 1.0));
+        // RTX: contact shadows (ambient occlusion) and light bouncing off colored things nearby
+        float ao = 0.0;
+        vec3 gi = vec3(0.0);
+        for (int i = 0; i < 8; i++) {
+            float ang = float(i) * 0.7853982 + 0.39;
+            vec2 dir = vec2(cos(ang), sin(ang)) / u_res;
+            vec2 ap = v_uv + dir * (14.0 * k);
+            float al = dot(texture2D(u_tex, ap).rgb, lw);
+            ao += smoothstep(0.06, 0.22, abs(al - texture2D(u_stats, ap).r));
+            vec3 gc = texture2D(u_tex, v_uv + dir * (46.0 * k)).rgb;
+            gi += gc * dot(gc, lw);
+        }
+        ao /= 8.0;
+        gi /= 8.0;
+        // RTX: reflections. The top of a solid thing is shiny and mirrors what's above it
+        vec3 refl = vec3(0.0);
+        float rw = 0.0;
+        if (selfSolid > 0.7) {
+            float found = -1.0;
+            for (int i = 1; i <= 12; i++) {
+                vec2 upP = v_uv + vec2(0.0, float(i) * 3.0 * k / u_res.y);
+                float ul = dot(texture2D(u_tex, upP).rgb, lw);
+                float us = smoothstep(0.06, 0.22, abs(ul - texture2D(u_stats, upP).r));
+                if (found < 0.0 && us < 0.5) found = float(i);
+            }
+            if (found > 0.0) {
+                float dd = found * 3.0 * k;
+                // only a real, sharp top edge is shiny (not a soft change in the background)
+                float below = dot(texture2D(u_tex, v_uv + vec2(0.0, (dd - 3.0 * k) / u_res.y)).rgb, lw);
+                float above = dot(texture2D(u_tex, v_uv + vec2(0.0, (dd + 3.0 * k) / u_res.y)).rgb, lw);
+                refl = texture2D(u_tex, v_uv + vec2(0.0, 2.0 * dd / u_res.y)).rgb;
+                rw = (1.0 - found / 13.0) * 0.35 * smoothstep(0.12, 0.3, abs(below - above));
+            }
+        }
+        vec3 c = base * (0.74 + 0.45 * exp(-dist * dist * 1.1)) * (1.0 - 0.5 * shadow) * (1.0 - 0.4 * ao * (1.0 - selfSolid));
+        c = mix(c, c * 0.7 + refl * 0.55, rw);  // a glossy layer, the block keeps its color
+        c += (base * gi * 0.45 + gi * 0.04) * (1.0 - 0.8 * st.r);  // bright levels don't need more
+        c += lightCol * mix(vec3(1.0), base, 0.45) * max(rim, 0.0) * 0.26 - vec3(0.13) * max(-rim, 0.0);
+        c += rays * lightCol;
+        c += base * pow(st.r, 4.0) * 0.4 * (1.0 - 0.5 * st.r);  // glow around bright things
+        c += lightCol * exp(-dist * dist * 55.0) * 0.55;       // the light itself
+        c *= 1.12;
+        c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);  // movie-like colors (ACES)
+        c = mix(vec3(dot(c, lw)), c, 1.18);  // keep the colors rich
+        col = clamp(c, 0.0, 1.0);
+    }
 
     // 9a. chalk dust: the player poofs into a little cloud
     if (u_poof.w >= 0.0 && u_poof.w < 0.95) {
@@ -383,7 +571,7 @@ void main() {
     }
 
     // 10. a steady dark outline around the player so you never lose it (the player itself is drawn on top after)
-    if (u_hasOver > 0.5 && st.a > 0.002) {
+    if (u_hasOver > 0.5 && st.a > 0.002 && u_mode < 3.5) {
         float pin = texture2D(u_over, v_uv).a;
         float ring = 0.0;
         for (int i = 0; i < 8; i++) {
@@ -431,7 +619,52 @@ void main() {
         }
     }
 
-    gl_FragColor = vec4(col, 1.0);
+    // 12. the finishing touches of the other looks
+    if (u_mode > 0.5 && u_mode < 1.5) {
+        // Static: snowy fuzz, scanlines, a rolling bar, flicker and dark corners
+        vec2 gc = vec2(floor(px.x / (2.4 * k)), floor(px.y / (1.3 * k)));
+        float n = sv_hash(gc + vec2(tvFrame * 13.7, tvFrame * 3.1));
+        float rowN = sv_hash(vec2(gc.y, tvFrame * 7.3));  // snow comes in sideways streaks
+        n = mix(n, rowN, 0.35);
+        float burst = step(0.94, sv_hash(vec2(tvFrame, 3.3)));
+        col += vec3(n - 0.5) * (0.30 + 0.30 * burst);
+        col *= 0.70 + 0.30 * sqrt(abs(sin(px.y * 3.14159 / (3.0 * k))));
+        float roll = fract(v_uv.y + u_time * 0.11);
+        col += vec3(0.08) * exp(-(roll - 0.5) * (roll - 0.5) * 70.0);
+        col *= 0.92 + 0.08 * sv_hash(vec2(tvFrame, 9.1));
+        vec2 vq = (v_uv - 0.5) * vec2(1.0, 1.25);
+        col *= 1.0 - 0.75 * pow(dot(vq, vq) * 2.0, 1.6) * 0.5;
+        float gray = dot(col, vec3(0.333));
+        col = vec3(gray) * vec3(0.95, 1.0, 1.04);
+        // the curved glass ends in a dark plastic frame with round corners
+        float glass = sv_box(crt, vec2(1.0, 1.0), 0.12);
+        float inGlass = 1.0 - smoothstep(-0.012, 0.004, glass);
+        col = mix(vec3(0.045, 0.045, 0.05), col, inGlass);
+    } else if (u_mode > 1.5 && u_mode < 2.5) {
+        // Metallic: a gentle darkening toward the corners
+        vec2 vq = v_uv - 0.5;
+        col *= 1.0 - 0.35 * dot(vq, vq);
+    } else if (u_mode > 2.5 && u_mode < 3.5) {
+        // Hell: embers floating up, a red glow at the edges and a flickering light
+        vec2 ep = px / (46.0 * k);
+        ep.y -= u_time * 2.3;
+        ep.x += sin(ep.y * 0.9 + u_time) * 0.3;
+        vec2 ec = floor(ep);
+        vec2 ef = fract(ep) - 0.5;
+        float eh = sv_hash(ec);
+        vec2 eo = (vec2(sv_hash(ec + 1.7), sv_hash(ec + 4.1)) - 0.5) * 0.6;
+        float ember = (1.0 - smoothstep(0.035, 0.10, length(ef - eo))) * step(0.80, eh) * (0.55 + 0.45 * sin(u_time * 9.0 + eh * 40.0));
+        col += vec3(1.0, 0.55, 0.15) * ember;
+        vec2 vq = (v_uv - 0.5) * vec2(1.0, 1.2);
+        float vig = clamp(dot(vq, vq) * 1.9, 0.0, 1.0);
+        col = mix(col, vec3(0.28, 0.01, 0.0), vig * 0.55);
+        col *= 0.93 + 0.07 * sv_noise(vec2(u_time * 6.0, 1.0));
+    } else if (u_mode > 3.5) {
+        vec2 vq = (v_uv - 0.5) * vec2(1.0, 1.2);
+        col *= 1.0 - 0.5 * dot(vq, vq);
+    }
+
+    gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 )SV";
 

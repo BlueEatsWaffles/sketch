@@ -164,7 +164,7 @@ struct MenuConfig {
     int percentDecimals = 2;
     bool vision = false;         // Sketch Vision: the whole game looks hand-drawn
     bool visionWiggle = true;    // Sketch Vision lines wiggle 12 times a second
-    int visionStyle = 0;         // 0 Pencil, 1 Pen, 2 Crayon
+    int visionStyle = 0;         // 0 Pencil, 1 Pen, 2 Crayon, 3 Static, 4 Metallic, 5 Hell, 6 Ray
     int visionKey = -1;
     bool deathMarkers = false;
     bool clickMarkers = false;
