@@ -1,7 +1,9 @@
 #pragma once
 #include <Geode/Geode.hpp>
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 // ---------------------------------------------------------------------------
 //  Video maker. Two engines:
@@ -62,6 +64,9 @@ bool audioPassActive();
 double audioPassSeconds();
 void cancelAudioPass();
 bool screenshot(std::string& savedPath);  // saves a PNG of the game (no menu) to <mod folder>/screenshots
+// Draws the game (no menu) `scale` times bigger than the screen (smaller if the graphics card can't),
+// bottom row first. Used by photo mode.
+bool grabScene(float scale, std::vector<uint8_t>& rgb, int& w, int& h);
 void onQuit();
 
 }  // namespace render

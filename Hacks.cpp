@@ -59,7 +59,7 @@ PlayLayer* asPlay(GJBaseGameLayer* g) {
 bool cheating() {
     auto const& c = cfg();
     return c.noclip || (c.speedhack && std::fabs(c.speed - 1.f) > 0.001f) || c.jumpHack || c.autoclicker ||
-           c.frameStepper || bot::state() == bot::State::Play;
+           c.frameStepper || bot::state() == bot::State::Play || std::fabs(c.orbScale - 1.f) > 0.001f;
 }
 
 bool safeActive() {

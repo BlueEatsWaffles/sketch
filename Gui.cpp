@@ -1,4 +1,5 @@
 #include "Gui.hpp"
+#include "Tweaks.hpp"
 #include "Clips.hpp"
 #include "Account.hpp"
 #include "BlackHole.hpp"
@@ -16,6 +17,10 @@
 #include "Util.hpp"
 #include "Visuals.hpp"
 #include "Vision.hpp"
+#include "Beat.hpp"
+#include "Ghost.hpp"
+#include "Photo.hpp"
+#include "Practice.hpp"
 #include "WinPaths.hpp"
 
 #include <Geode/Geode.hpp>
@@ -24,6 +29,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <cctype>
 #include <filesystem>
 #include <random>
 #include <string>
@@ -67,19 +73,23 @@ std::string g_importSel;
 bool g_autoChecked = false;
 
 // every tab (Versions only shows for Creators)
-constexpr int kTabTotal = 11;
+constexpr int kTabTotal = 12;
 constexpr int kTabAccount = 9;
 constexpr int kTabVersions = 10;
+constexpr int kTabPractice = 11;
 char const* const kTabs[kTabTotal] = {"Bot", "Pathfinder", "Player", "Visual", "Speed", "Render",
-                                      "Labels", "Extra", "Themes", "Account", "Versions"};
+                                      "Labels", "Extra", "Themes", "Account", "Versions", "Practice"};
 char const* const kTabTitles[kTabTotal] = {"Bot & Replays", "Pathfinder", "Player", "Hitboxes & Visuals", "Speed",
-                                           "Video Maker",   "Labels",  "Extra",  "Themes", "Your account", "Versions"};
+                                           "Video Maker",   "Labels",  "Extra",  "Themes", "Your account", "Versions",
+                                           "Practice"};
+// top to bottom (Practice sits right under Player)
+constexpr int kTabOrder[kTabTotal] = {0, 1, 2, kTabPractice, 3, 4, 5, 6, 7, 8, kTabAccount, kTabVersions};
 
 // the tabs you can see right now, top to bottom
 int visibleTabs(int* out) {
     int n = 0;
-    for (int i = 0; i < kTabTotal; i++)
-        if (i != kTabVersions || account::perkEverything()) out[n++] = i;
+    for (int id : kTabOrder)
+        if (id != kTabVersions || account::perkEverything()) out[n++] = id;
     return n;
 }
 
@@ -176,6 +186,13 @@ void drawIcon(ImDrawList* dl, int idx, ImVec2 c, float r, ImU32 col, float th) {
             dl->AddLine(v2(c.x + r * 0.75f, c.y - r * 0.85f), v2(c.x + r * 0.75f, c.y + r * 0.65f), col, th);
             dl->AddLine(v2(c.x - r * 0.45f, c.y + r * 0.05f), v2(c.x + r * 0.15f, c.y + r * 0.05f), col, th * 0.8f);
             dl->AddLine(v2(c.x - r * 0.45f, c.y + r * 0.45f), v2(c.x + r * 0.15f, c.y + r * 0.45f), col, th * 0.8f);
+            break;
+        }
+        case 11: {  // practice: a target with a dart in the middle
+            dl->AddCircle(c, r, col, 0, th);
+            dl->AddCircle(c, r * 0.55f, col, 0, th * 0.9f);
+            dl->AddCircleFilled(c, r * 0.18f, col);
+            dl->AddLine(v2(c.x + r * 0.15f, c.y - r * 0.15f), v2(c.x + r * 1.05f, c.y - r * 1.05f), col, th * 0.9f);
             break;
         }
         case 8: {  // themes: paint palette
@@ -335,6 +352,7 @@ void tabBot() {
     auto& c = cfg();
     float s = ui::sc();
     ui::section("Bot type");
+    ui::note("Works on platformer levels too: left, right and jump are all recorded, and the replay bot keeps your sideways speed exact.");
     static char const* modes[] = {"Macro bot", "Replay bot"};
     ui::segmented("##botmode", &c.botMode, modes, 2);
     ui::note(c.botMode == 0
@@ -688,7 +706,7 @@ void tabPredict() {
 
     ui::section("Good to know");
     ui::note("- Works on normal and 2-player levels (each player gets its own clicks).\n"
-             "- Platformer levels aren't supported yet.\n"
+             "- Platformer levels aren't supported by Pathfinder yet (the macro bot in the Bot tab can record and play them).\n"
              "- Short levels take seconds. Extreme demons can take a long time: turn Thinking speed up and let it run.\n"
              "- It can only beat levels that are possible at 240 ticks a second.\n"
              "- It's in practice mode, so nothing gets saved to your stats.\n"
@@ -807,6 +825,20 @@ void tabVisual() {
         };
         ui::note(styleNotes[util::clamp(c.visionStyle, 0, 15)]);
         ui::toggle("Wiggly lines", &c.visionWiggle, "The lines wiggle a little, 12 times a second, like a cartoon.");
+        ui::toggle("Beat drawing", &c.beatDraw,
+                   "Sketch Vision listens to the level's music: on every beat the lines get redrawn, thicker and "
+                   "wobblier, then calm down. Works best with songs that have a strong beat.");
+        if (ui::subBegin("##beatsub", c.beatDraw)) {
+            ui::sliderFloat("Beat strength", &c.beatStrength, 0.2f, 2.f, "%.1fx");
+            float p = util::clamp(beat::pulse(), 0.f, 1.f);
+            char b[64];
+            std::snprintf(b, sizeof(b), "%s  %s", beat::listening() ? "Listening" : "Not listening yet",
+                          p > 0.5f ? "- BEAT!" : (p > 0.15f ? "- beat" : ""));
+            ui::note(b);
+            ui::subEnd();
+        }
+        ui::toggle("Draw my icon in this style too", &c.visionIcon,
+                   "Your icon gets painted / sketched like the rest of the level (no dark outline). Off = your icon stays clear.");
         ui::note("Busy parts of a level keep only their main lines so they stay easy to read. Your icon gets a dark "
                  "outline, and hit borders stay sharp. Die = chalk dust + eraser, win = gold star. Videos and screenshots look hand-drawn too.");
         if (vision::failed()) {
@@ -890,6 +922,12 @@ void tabVisual() {
         ui::note("Markers also go away when you leave the level.");
         ui::subEnd();
     }
+
+    ui::section("Level look");
+    ui::toggle("No ghost trail", &c.noGhostTrail, "The see-through copies some levels make behind your icon don't show.");
+    ui::toggle("No particles in levels", &c.noParticles, "Hides particles while you play. Easier to see, and less work for slower PCs.");
+    ui::sliderFloat("Orb size", &c.orbScale, 0.25f, 3.f, "%.2fx", "Makes jump orbs bigger or smaller. Anything but 1.00x counts as a hack.");
+    if (std::fabs(c.orbScale - 1.f) > 0.001f) ui::note("Orb size isn't 1.00x, so it counts as a hack (cheat indicator + safe mode). Takes effect when you open a level.");
 
     ui::section("Player look");
     ui::toggle("Rainbow icon", &c.rainbow, "Turn off = colors come back next time you open a level.");
@@ -1288,6 +1326,20 @@ void tabExtra() {
     ui::toggle("Unlock all icons & colors", &c.unlockAll, "Lets you pick any icon or color in the garage.");
     ui::toggle("Mute when I click away", &c.muteUnfocused, "The game goes quiet when it's not the window you're using.");
 
+    ui::section("Songs");
+    ui::toggle("Auto song download", &c.autoSong, "Opening a level downloads its song if you don't have it yet.");
+    ui::toggle("Delete songs after playing", &c.deleteSongs,
+               "Leaving a level deletes its downloaded song, to save space. Only GD's own song files, never your NONGs.");
+
+    ui::section("Click Between Frames");
+    if (tweaks::cbfInstalled()) {
+        ui::note("Click Between Frames (CBF) is installed. Turn it (or Click on Steps) on and off in its settings.");
+        if (ui::button("Open CBF settings##cbf", v2(-1.f, 0), true)) tweaks::openCbfSettings();
+    } else {
+        ui::note("CBF makes your clicks land between frames (more precise at 60 FPS). It's a separate mod: get it, then turn it on and off from here.");
+        if (ui::button("Get Click Between Frames##cbfget", v2(-1.f, 0))) tweaks::getCbf();
+    }
+
     ui::section("Performance");
     bool light = c.lightMode;
     if (ui::toggle("Light mode (slower PCs)", &light,
@@ -1295,6 +1347,57 @@ void tabExtra() {
                    "and clips stay at 720p, 30 FPS."))
         clips::setLight(light);
     if (c.lightMode) ui::note("Light mode is on. Turn it off if your PC is fast and you want the sharpest Sketch Vision.");
+    ui::toggle("Performance boost", &c.perfBoost,
+               "The game gets your PC's attention first (above other programs) and Windows' timer ticks faster, for smoother frames.");
+    if (ui::button("Free up memory##freemem", v2(-1.f, 0))) tweaks::freeMemory();
+    ui::note("Free up memory drops the pictures the game isn't using right now. Handy on PCs with 4 GB.");
+
+    ui::section("Texture pack");
+    {
+        static std::vector<std::string> packs;
+        static bool scanned = false;
+        if (!scanned) {
+            packs = tweaks::texturePacks();
+            scanned = true;
+        }
+        std::vector<char const*> names = {"None (normal look)"};
+        int cur = 0;
+        for (size_t i = 0; i < packs.size(); i++) {
+            names.push_back(packs[i].c_str());
+            if (packs[i] == c.texturePack) cur = static_cast<int>(i) + 1;
+        }
+        int pick = cur;
+        if (ui::combo("Pack", &pick, names.data(), static_cast<int>(names.size()), "Put texture pack folders in sketch's \"texture packs\" folder.") && pick != cur) {
+            std::snprintf(c.texturePack, sizeof(c.texturePack), "%s", pick == 0 ? "" : packs[static_cast<size_t>(pick - 1)].c_str());
+            saveConfig();
+            overlay::toast("Restart the game to switch texture packs.", overlay::Info);
+        }
+        float bw3 = (ImGui::GetContentRegionAvail().x - gap) / 2.f;
+        if (ui::button("Open packs folder##packdir", v2(bw3, 0))) render::openFolder(tweaks::texturePackFolder());
+        ImGui::SameLine();
+        if (ui::button("Restart to apply##packrestart", v2(-1.f, 0))) tweaks::restartGame();
+        if (ui::button("Look for new packs##packscan", v2(-1.f, 0))) scanned = false;
+        ui::note("A pack is a folder of the game's pictures (like GJ_GameSheet03-uhd.png). Any pack made for Texture Loader works.");
+    }
+
+    ui::section("Get better: practice path");
+    ui::note("Famous levels from easy demon to extreme demon, in order. Beat one, then try the next! Click one to search for it.");
+    {
+        char const* lastTier = "";
+        int idx = 0;
+        for (auto const& lv : tweaks::practicePath()) {
+            if (std::strcmp(lastTier, lv.tier) != 0) {
+                ImGui::PushStyleColor(ImGuiCol_Text, theme::vec(theme::live().textDim));
+                ImGui::TextUnformatted(lv.tier);
+                ImGui::PopStyleColor();
+                lastTier = lv.tier;
+            }
+            char lbl[96];
+            std::snprintf(lbl, sizeof(lbl), "%s##path%d", lv.name, idx++);
+            if (ui::button(lbl, v2(-1.f, 0)) && !tweaks::openLevelSearch(lv.name))
+                overlay::toast("Leave the level first, then click it again.", overlay::Info);
+        }
+    }
 
     ui::section("Screenshots");
     ui::keybind("Screenshot key", &c.screenshotKey);
@@ -1312,6 +1415,23 @@ void tabExtra() {
         render::openFolder(dir);
     }
     ui::note("Screenshots only show the game - not this menu.");
+
+    ui::section("Photo mode");
+    ui::note("Freezes the level so you can take a nice picture: the game's buttons and bars hide, you can zoom in "
+             "and move around, pick any Sketch Vision look, and save a picture up to 4 times bigger than your screen.");
+    ui::keybind("Photo mode key", &c.photoKey);
+    static char const* const sizes[] = {"Screen size", "2x bigger", "4x bigger"};
+    ui::segmented("##photosize", &c.photoScale, sizes, 3);
+    if (ui::button(photo::active() ? "Leave photo mode##photogo" : "Start photo mode##photogo", v2(bw, 0))) photo::toggle();
+    ImGui::SameLine();
+    if (ui::button("Open photos##photodir", v2(bw, 0))) {
+        std::error_code ec;
+        std::filesystem::create_directories(util::u8path(photo::folder()), ec);
+        render::openFolder(photo::folder());
+    }
+    ui::note("In photo mode: WASD / arrows or drag = move, mouse wheel or Q / E = zoom, Enter = save, H = hide the "
+             "photo bar, R = reset, Esc = leave. You can only zoom into what was already on screen, so it can't be "
+             "used to look ahead.");
 
     ui::section("Keys (in a level)");
     ui::keybind("Restart level", &c.restartKey);
@@ -1717,6 +1837,236 @@ void tabVersions() {
              "The version you had is also saved as \"sketch before switching.geode\" in sketch's save folder.");
 }
 
+// ---------------------------------------------------------------------------
+//  Find a setting: type a word, click a result, the right tab opens
+// ---------------------------------------------------------------------------
+char g_find[48] = "";
+
+// ---------------------------------------------------------------------------
+//  Tab: Practice (death map, ghost race, practice coach, daily streak)
+// ---------------------------------------------------------------------------
+std::string playTime(double secs) {
+    int t = static_cast<int>(secs);
+    char b[32];
+    if (t >= 3600) std::snprintf(b, sizeof(b), "%dh %02dm", t / 3600, (t / 60) % 60);
+    else std::snprintf(b, sizeof(b), "%dm %02ds", t / 60, t % 60);
+    return b;
+}
+
+// a bar chart: 0% on the left, 100% on the right, taller = more deaths there
+void deathChart(practice::Level const& l) {
+    auto const& t = theme::live();
+    float s = ui::sc();
+    float w = ImGui::GetContentRegionAvail().x - 8.f * s;
+    float h = 96.f * s, axis = 16.f * s;
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    auto* dl = ImGui::GetWindowDrawList();
+    ImVec2 a(p.x + 4.f * s, p.y + 4.f * s), b(a.x + w, a.y + h);
+    dl->AddRectFilled(a, b, theme::col(t.field), 6.f * s);
+    auto xAt = [&](float pct) { return a.x + 4.f * s + (w - 8.f * s) * pct / 100.f; };
+    int mx = 0;
+    for (int d : l.deaths) mx = util::maxv(mx, d);
+    practice::Part hp = practice::hardestPart(l);
+    if (hp.from >= 0)
+        dl->AddRectFilled(v2(xAt(static_cast<float>(hp.from)), a.y + 3.f * s), v2(xAt(static_cast<float>(hp.to + 1)), b.y - axis),
+                          theme::col(t.accent, 0.22f), 3.f * s);
+    float top = a.y + 8.f * s, bottom = b.y - axis;
+    for (int i = 0; i < 100 && mx > 0; i++) {
+        int d = l.deaths[i];
+        if (d <= 0) continue;
+        float f = static_cast<float>(d) / static_cast<float>(mx);
+        float bh = util::maxv(2.f * s, (bottom - top) * f);
+        ImU32 col = IM_COL32(255, static_cast<int>(217.f - 178.f * f), static_cast<int>(38.f * (1.f - f)), 255);
+        dl->AddRectFilled(v2(xAt(static_cast<float>(i)) + 0.5f, bottom - bh), v2(xAt(static_cast<float>(i + 1)) - 0.5f, bottom), col);
+    }
+    dl->AddLine(v2(a.x + 4.f * s, bottom), v2(b.x - 4.f * s, bottom), theme::col(t.textDim), 1.f * s);
+    float fs = 12.f * s;
+    for (int k = 0; k <= 4; k++) {
+        char lb[8];
+        std::snprintf(lb, sizeof(lb), "%d%%", k * 25);
+        ImVec2 ts = ui::textSize(lb, nullptr, fs);
+        float x = util::clamp(xAt(static_cast<float>(k * 25)) - ts.x * 0.5f, a.x + 3.f * s, b.x - ts.x - 3.f * s);
+        ui::text(dl, v2(x, bottom + 1.5f * s), theme::col(t.textDim), lb, nullptr, fs);
+    }
+    if (mx == 0) {
+        char const* m = "No deaths counted yet";
+        ImVec2 ts = ui::textSize(m, nullptr, fs * 1.15f);
+        ui::text(dl, v2(a.x + (w - ts.x) * 0.5f, a.y + (h - axis - ts.y) * 0.5f), theme::col(t.textDim), m, nullptr, fs * 1.15f);
+    }
+    ui::sketchRect(dl, a, b, theme::col(t.outline), 1.6f * s, 6.f * s, 0xDEA7u);
+    ImGui::Dummy(v2(w + 8.f * s, h + 8.f * s));
+    if (ImGui::IsMouseHoveringRect(a, b) && mx > 0) {
+        float mxp = (ImGui::GetIO().MousePos.x - (a.x + 4.f * s)) / (w - 8.f * s) * 100.f;
+        int i = util::clamp(static_cast<int>(mxp), 0, 99);
+        ImGui::SetTooltip("%d%%: %d death%s", i, l.deaths[i], l.deaths[i] == 1 ? "" : "s");
+    }
+}
+
+void tabPractice() {
+    auto& c = cfg();
+    char b[320];
+
+    ui::section("Daily streak");
+    int st = practice::streak();
+    if (st > 0)
+        std::snprintf(b, sizeof(b), "%d day%s in a row (best: %d)", st, st == 1 ? "" : "s", practice::bestStreak());
+    else
+        std::snprintf(b, sizeof(b), "No streak right now (best: %d day%s)", practice::bestStreak(), practice::bestStreak() == 1 ? "" : "s");
+    ui::status(st > 0 ? 2 : 1, b, "");
+    if (practice::doneToday()) {
+        ui::note("Today counts! Come back tomorrow to keep it going.");
+    } else {
+        int left = static_cast<int>(std::ceil((practice::kStreakSeconds - practice::todaySeconds()) / 60.0));
+        left = util::clamp(left, 1, 5);
+        std::snprintf(b, sizeof(b), "Play any level for %d more minute%s today to %s your streak.", left, left == 1 ? "" : "s",
+                      st > 0 ? "keep" : "start");
+        ui::note(b);
+    }
+
+    practice::Level const* l = practice::current();
+    ui::section(l && !practice::inLevel() ? "Practice coach (the level you played last)" : "Practice coach");
+    if (!l) {
+        ui::note("Play a level and come back here. The coach starts counting as soon as you play.");
+    } else {
+        ImGui::TextUnformatted(l->name.empty() ? "(level without a name)" : l->name.c_str());
+        std::snprintf(b, sizeof(b), "Attempts: %d     Time played: %s", l->attempts, playTime(l->seconds).c_str());
+        ui::note(b);
+        if (!l->platformer) {
+            if (l->completed) std::snprintf(b, sizeof(b), "Best: 100%% (beaten!)     Deaths counted: %d", practice::totalDeaths(*l));
+            else std::snprintf(b, sizeof(b), "Best run from the start: %.0f%%     Deaths counted: %d", l->best, practice::totalDeaths(*l));
+            ui::note(b);
+        } else if (l->completed) {
+            ui::note("Beaten!");
+        }
+        if (practice::inLevel()) {
+            std::snprintf(b, sizeof(b), "This time: %s", playTime(practice::sessionSeconds()).c_str());
+            ui::note(b);
+        }
+        for (auto const& tip : practice::tips(*l)) {
+            std::string line = "Coach: " + tip;
+            ui::note(line.c_str());
+        }
+        ui::note("Only runs from the start in normal mode with no hacks count toward your best and the coach's advice.");
+    }
+
+    ui::section("Death map");
+    ui::toggle("Death map on the progress bar", &c.deathMap,
+               "Red marks on the level's progress bar show where you die the most (yellow = a few deaths, "
+               "red = lots). A little bracket points at your hardest part.");
+    if (l && !l->platformer) {
+        deathChart(*l);
+        static double armed = -100.0;
+        bool sure = ImGui::GetTime() - armed < 3.0;
+        if (ui::button(sure ? "Click again to clear it##dmclear" : "Clear this level's death map##dmclear", v2(-1.f, 0))) {
+            if (sure) {
+                practice::clearDeaths();
+                armed = -100.0;
+                overlay::toast("Death map cleared", overlay::Good);
+            } else {
+                armed = ImGui::GetTime();
+            }
+        }
+    } else if (l) {
+        ui::note("Platformer levels have no percent, so they don't get a death map.");
+    }
+
+    ui::section("Ghost race");
+    ui::toggle("Ghost race", &c.ghostOn,
+               "Sketch keeps your best run on each level. Next time, a see-through copy of your icon plays it "
+               "next to you, so you can race yourself.");
+    if (ui::subBegin("##ghostsub", c.ghostOn)) {
+        ui::sliderFloat("Ghost see-through", &c.ghostAlpha, 0.1f, 1.f, "%.2f");
+        ui::toggle("Ghost in my icon's colors", &c.ghostMyColors, "Off = a pale white ghost.");
+        ui::toggle("Show the ghost in practice mode", &c.ghostPractice);
+        ui::toggle("Ahead / behind timer", &c.ghostRace,
+                   "Shows how many seconds you're ahead of or behind your ghost, near the top of the screen.");
+        if (ghost::has()) {
+            if (ghost::bestCompleted()) std::snprintf(b, sizeof(b), "Ghost: beat the level in %.2f s", ghost::bestSeconds());
+            else std::snprintf(b, sizeof(b), "Ghost: got to %.0f%%", ghost::bestPercent());
+            ui::status(2, b, "");
+            if (ui::button("Delete this level's ghost##ghostdel", v2(-1.f, 0))) {
+                ghost::clear();
+                overlay::toast("Ghost deleted", overlay::Good);
+            }
+        } else {
+            ui::note("No ghost for this level yet. Play a run from the start (normal mode, no hacks) and it becomes your ghost.");
+        }
+        ui::note("A run only replaces your ghost if it gets further (or beats the level faster).");
+        ui::subEnd();
+    }
+
+    ui::section("All your levels");
+    auto const& all = practice::allLevels();
+    if (all.empty()) {
+        ui::note("Nothing yet. Every level you play shows up here.");
+    } else {
+        int shown = 0;
+        for (auto const& lv : all) {
+            if (lv.completed) std::snprintf(b, sizeof(b), "%s: %d attempts, %s, beaten", lv.name.c_str(), lv.attempts, playTime(lv.seconds).c_str());
+            else if (lv.platformer) std::snprintf(b, sizeof(b), "%s: %d attempts, %s", lv.name.c_str(), lv.attempts, playTime(lv.seconds).c_str());
+            else std::snprintf(b, sizeof(b), "%s: %d attempts, %s, best %.0f%%", lv.name.c_str(), lv.attempts, playTime(lv.seconds).c_str(), lv.best);
+            ui::note(b);
+            if (++shown >= 10) break;
+        }
+    }
+}
+
+struct Findable {
+    char const* words;
+    int tab;
+};
+Findable const kFind[] = {
+    {"Macro bot, replay bot, record, play, save macros", 0}, {"Platformer macros", 0}, {"Frame stepper", 0},
+    {"Play other bots' macros (Eclipse, Mega Hack, xdBot, zBot, Prism, yBot)", 0},
+    {"Pathfinder: beats the level by itself", 1},
+    {"Noclip", 2}, {"Safe mode", 2}, {"Respawn time", 2}, {"Jump hack", 2}, {"Auto clicker", 2}, {"No death effect", 2},
+    {"No spawn effect", 2}, {"Hide player", 2}, {"Don't pause when I click away", 2},
+    {"Sketch Vision (hand-drawn look, chalk, neon, pixel, manga, matrix...)", 3}, {"Dimension Rift", 3}, {"Hitboxes", 3},
+    {"Hit borders", 3}, {"Rainbow icon", 3}, {"No wave trail", 3}, {"No ghost trail", 3}, {"No particles", 3}, {"Orb size", 3},
+    {"Hide attempts, percent, progress bar", 3}, {"Death markers, click markers", 3},
+    {"Speedhack", 4}, {"Slow motion", 4}, {"FPS unlock (FPS bypass)", 4}, {"Lock delta", 4},
+    {"Video maker (render a macro to video)", 5}, {"Instant replay: record completions, save clips", 5}, {"FFmpeg", 5},
+    {"Microphone in clips", 5},
+    {"Labels: FPS, CPS, clock, attempts", 6}, {"Cheat indicator", 6}, {"Input display", 6}, {"FPS graph", 6}, {"Noclip accuracy", 6},
+    {"Screenshots", 7}, {"Menu key", 7}, {"Unlock all icons and colors", 7}, {"Light mode (slower PCs)", 7}, {"Performance boost", 7},
+    {"Free up memory", 7}, {"Auto song download", 7}, {"Delete songs after playing", 7}, {"Click Between Frames (CBF / CBS)", 7},
+    {"Texture pack", 7}, {"Practice path (easy demon to extreme demon)", 7}, {"No screen fade", 7}, {"Mute when I click away", 7},
+    {"Themes, colors, fonts, animations", 8}, {"Black Hole theme", 8},
+    {"Account: log in, sign up, switch accounts", 9}, {"Connect Discord, roles", 9}, {"Forgot password", 9},
+    {"Versions: switch sketch version (Creators)", 10},
+    {"Death map: where you die the most", kTabPractice}, {"Ghost race: race your best run", kTabPractice},
+    {"Practice coach: hardest part, attempts, time played", kTabPractice}, {"Daily practice streak", kTabPractice},
+    {"Photo mode: freeze, zoom, save a big picture", 7}, {"Beat drawing: lines dance to the music", 3},
+};
+
+// true = results are showing (the tab itself is hidden until you pick one or clear the box)
+bool findBar() {
+    ui::inputText("Find a setting##find", g_find, sizeof(g_find), "type a word, like noclip or clips");
+    std::string q = g_find;
+    if (q.empty()) return false;
+    auto low = [](std::string x) {
+        for (char& ch : x) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return x;
+    };
+    q = low(q);
+    int shown = 0;
+    for (auto const& f : kFind) {
+        if (f.tab == kTabVersions && !account::perkEverything()) continue;
+        if (low(f.words).find(q) == std::string::npos) continue;
+        char lbl[160];
+        std::snprintf(lbl, sizeof(lbl), "%s   (%s tab)##find%d", f.words, kTabs[f.tab], shown);
+        if (ui::button(lbl, v2(-1.f, 0))) {
+            g_tab = f.tab;
+            g_tabTime = ImGui::GetTime();
+            g_find[0] = 0;
+            if (f.tab == kTabAccount) account::refresh();
+        }
+        if (++shown >= 14) break;
+    }
+    if (shown == 0) ui::note("Nothing found. Try another word.");
+    return true;
+}
+
 void tabThemes() {
     auto& c = cfg();
     float s = ui::sc();
@@ -2064,7 +2414,7 @@ void drawMenu(float fade, float pop) {
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * tc);
     ImGui::BeginChild("##content", csize, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse);
     smoothScroll();
-    switch (g_tab) {
+    if (!findBar()) switch (g_tab) {
         case 0: tabBot(); break;
         case 1: tabPredict(); break;
         case 2: tabPlayer(); break;
@@ -2075,6 +2425,7 @@ void drawMenu(float fade, float pop) {
         case 7: tabExtra(); break;
         case kTabAccount: tabAccount(); break;
         case kTabVersions: tabVersions(); break;
+        case kTabPractice: tabPractice(); break;
         default: tabThemes(); break;
     }
     ui::spacing(14);
@@ -2289,6 +2640,68 @@ void welcomeWindow() {
     ImGui::PopStyleVar();
 }
 
+// The photo mode bar (bottom of the screen). H hides it.
+void photoBar() {
+    if (!photo::active()) return;
+    auto& c = cfg();
+    auto const& t = theme::live();
+    float s = ui::sc();
+    auto* vp = ImGui::GetMainViewport();
+    if (photo::barHidden()) {
+        auto* dl = ImGui::GetForegroundDrawList();
+        char const* hint = "Photo mode   (H = show the photo bar)";
+        float fs = 15.f * s;
+        ImVec2 ts = ui::textSize(hint, nullptr, fs);
+        ImVec2 p(vp->Pos.x + (vp->Size.x - ts.x) * 0.5f, vp->Pos.y + vp->Size.y - ts.y - 12.f * s);
+        dl->AddRectFilled(v2(p.x - 8.f * s, p.y - 4.f * s), v2(p.x + ts.x + 8.f * s, p.y + ts.y + 4.f * s), IM_COL32(0, 0, 0, 130), 6.f * s);
+        ui::text(dl, p, IM_COL32(255, 255, 255, 230), hint, nullptr, fs);
+        return;
+    }
+    ImVec2 size(util::minv(620.f * s, vp->Size.x * 0.95f), 300.f * s);
+    ImGui::SetNextWindowPos(v2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y - 10.f * s), ImGuiCond_Always, v2(0.5f, 1.f));
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, v2(18.f * s, 12.f * s));
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground |
+                             ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
+    ImGui::Begin("##photobar", nullptr, flags);
+    auto* dl = ImGui::GetWindowDrawList();
+    ImVec2 a = ImGui::GetWindowPos(), b(a.x + size.x, a.y + size.y);
+    float R = c.rounding * s;
+    dl->AddRectFilled(v2(a.x + 5.f * s, a.y + 7.f * s), v2(b.x + 5.f * s, b.y + 7.f * s), theme::col(t.outline, 0.35f), R);
+    dl->AddRectFilledMultiColor(a, b, theme::col(t.panel), theme::col(t.panel), theme::col(t.panel2), theme::col(t.panel2));
+    ui::sketchRect(dl, a, b, theme::col(t.outline), c.outline * s, R, 0x9407u);
+
+    float fs = ImGui::GetFontSize();
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ui::text(dl, p, theme::col(t.text), photo::saving() ? "Photo mode  (saving...)" : "Photo mode", nullptr, fs * 1.25f);
+    ImGui::Dummy(v2(1.f, fs * 1.3f));
+
+    ui::sliderFloat("Zoom##photozoom", photo::zoomTarget(), 1.f, 4.f, "%.1fx");
+    // the look: normal game, what's on now, or any Sketch Vision style
+    static char const* const looks[] = {"Normal game (no Sketch Vision)", "Keep what's on now", "Pencil", "Pen", "Crayon",
+                                        "Static", "Metallic", "Hell", "Ray (heavy)", "Chalkboard", "Neon", "Watercolor",
+                                        "Pixel", "Manga", "Glitch", "Underwater", "Matrix", "Dimension Rift"};
+    int count = unlock::rift() ? 18 : 17;
+    int* st = photo::style();
+    int idx = util::clamp(*st + 2, 0, count - 1);
+    if (ui::combo("Look##photolook", &idx, looks, count)) *st = idx - 2;
+    static char const* const sizes[] = {"Screen size", "2x bigger", "4x bigger"};
+    ui::segmented("##photosize2", &c.photoScale, sizes, 3);
+    ui::toggle("Keep this look after photo mode", photo::keepStyle());
+
+    float gap = ImGui::GetStyle().ItemSpacing.x;
+    float bw = (ImGui::GetContentRegionAvail().x - gap * 2.f) / 3.f;
+    if (ui::button("Save photo##photosave", v2(bw, 0), true)) photo::save();
+    ImGui::SameLine();
+    if (ui::button("Reset view##photoreset", v2(bw, 0))) photo::resetView();
+    ImGui::SameLine();
+    if (ui::button("Leave##photoleave", v2(bw, 0))) photo::leave();
+    ui::note("Move: WASD / arrows or drag.  Zoom: wheel or Q / E.  Enter = save, H = hide this bar, Esc = leave.");
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
+
 void draw() {
     auto& io = ImGui::GetIO();
     float dt = io.DeltaTime;
@@ -2298,6 +2711,7 @@ void draw() {
 
     account::tick();
     overlay::draw(dt);
+    photoBar();
     savePrompt();
     rayWarning();
     welcomeWindow();

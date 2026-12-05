@@ -26,6 +26,8 @@ struct Input {
 struct PState {
     float x = 0.f, y = 0.f, rot = 0.f;
     double yVel = 0.0;
+    double xVel = 0.0;      // platformer: sideways speed
+    bool left = false;      // platformer: facing left
 };
 
 struct Fix {

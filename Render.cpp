@@ -358,10 +358,10 @@ namespace {
 // Draws the game into the big picture. The game thinks the "screen" is the
 // size of the picture for a moment (the same trick other bots use), so
 // everything, even shader effects and clipping, lines up.
-void drawBig(CCScene* scene) {
+void drawBigInto(CCScene* scene, CCRenderTexture* rt, int cw, int ch, uint8_t* out, GLenum fmt) {
     auto* director = CCDirector::sharedDirector();
     auto* view = director->getOpenGLView();
-    if (!view || !g.rt) return;
+    if (!view || !rt) return;
     auto pts = director->getWinSize();
     if (pts.width <= 0.f || pts.height <= 0.f) return;
 
@@ -372,22 +372,22 @@ void drawBig(CCScene* scene) {
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &oldFbo);
     glGetFloatv(GL_COLOR_CLEAR_VALUE, oldClear);
 
-    view->m_fScaleX = static_cast<float>(g.cw) / pts.width;
-    view->m_fScaleY = static_cast<float>(g.ch) / pts.height;
-    view->m_obViewPortRect = CCRect(0.f, 0.f, static_cast<float>(g.cw), static_cast<float>(g.ch));
+    view->m_fScaleX = static_cast<float>(cw) / pts.width;
+    view->m_fScaleY = static_cast<float>(ch) / pts.height;
+    view->m_obViewPortRect = CCRect(0.f, 0.f, static_cast<float>(cw), static_cast<float>(ch));
 
     kmGLMatrixMode(KM_GL_PROJECTION);
     kmGLPushMatrix();
     kmGLMatrixMode(KM_GL_MODELVIEW);
     kmGLPushMatrix();
-    glBindFramebuffer(GL_FRAMEBUFFER, g.rt->m_uFBO);
+    glBindFramebuffer(GL_FRAMEBUFFER, rt->m_uFBO);
     director->setProjection(director->getProjection());  // camera + viewport for the big picture
     glClearColor(0.f, 0.f, 0.f, 1.f);
     glClear(GL_COLOR_BUFFER_BIT);
     scene->visit();
     vision::capture();  // Sketch Vision look in the video too
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, g.cw, g.ch, GL_RGB, GL_UNSIGNED_BYTE, g.buf.data());
+    glReadPixels(0, 0, cw, ch, fmt, GL_UNSIGNED_BYTE, out);
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(oldFbo));
 
     view->m_fScaleX = oldSX;
@@ -399,6 +399,11 @@ void drawBig(CCScene* scene) {
     kmGLPopMatrix();
     director->setViewport();
     glClearColor(oldClear[0], oldClear[1], oldClear[2], oldClear[3]);
+}
+
+void drawBig(CCScene* scene) {
+    if (!g.rt) return;
+    drawBigInto(scene, g.rt, g.cw, g.ch, g.buf.data(), GL_RGB);
 }
 
 void dropTexture() {
@@ -800,6 +805,52 @@ void stop(bool keep) {
     int frameCount = g.frames;
     if (keep && frameCount > 0 && g.recordAudio && beginPass(frameCount)) return;
     muxLater(pi, g.ffmpeg, g.tmpPath, g.finalPath, g.song, g.songOffset, false, keep, frameCount);
+}
+
+bool grabScene(float scale, std::vector<uint8_t>& rgb, int& w, int& h) {
+    auto* director = CCDirector::sharedDirector();
+    auto scene = director->getRunningScene();
+    if (!scene) return false;
+    auto ws = director->getWinSize();
+    if (ws.width <= 0.f || ws.height <= 0.f) return false;
+    float csf = director->getContentScaleFactor();
+    if (csf <= 0.f) csf = 1.f;
+    double s = util::maxv(1.0, static_cast<double>(scale));
+    // stay inside what the graphics card can draw
+    GLint maxTex = 0;
+    GLint maxView[2] = {0, 0};
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTex);
+    glGetIntegerv(GL_MAX_VIEWPORT_DIMS, maxView);
+    double limW = maxTex > 0 ? maxTex : 8192.0, limH = limW;
+    if (maxView[0] > 0) limW = util::minv(limW, static_cast<double>(maxView[0]));
+    if (maxView[1] > 0) limH = util::minv(limH, static_cast<double>(maxView[1]));
+    double baseW = static_cast<double>(ws.width) * csf, baseH = static_cast<double>(ws.height) * csf;
+    double fit = util::minv(limW / (baseW * s), limH / (baseH * s));
+    if (fit < 1.0) s = util::maxv(1.0, s * fit * 0.995);
+    int mkW = static_cast<int>(std::ceil(ws.width * s)), mkH = static_cast<int>(std::ceil(ws.height * s));
+    auto rt = CCRenderTexture::create(mkW, mkH);
+    if (!rt) return false;
+    rt->retain();
+    auto px = rt->getSprite()->getTexture()->getContentSizeInPixels();
+    w = static_cast<int>(px.width);
+    h = static_cast<int>(px.height);
+    if (w <= 0 || h <= 0) {
+        rt->release();
+        return false;
+    }
+    rgb.assign(static_cast<size_t>(w) * static_cast<size_t>(h) * 3u, 0);
+    if (s > 1.001) {
+        drawBigInto(scene, rt, w, h, rgb.data(), GL_RGB);
+    } else {
+        rt->beginWithClear(0.f, 0.f, 0.f, 1.f);
+        scene->visit();
+        vision::capture();
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+        rt->end();
+    }
+    rt->release();
+    return true;
 }
 
 bool screenshot(std::string& savedPath) {

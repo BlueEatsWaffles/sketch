@@ -72,8 +72,9 @@ jobs:
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then echo "$SHORT is already in #archives."; exit 0; fi
           GEODE=$(find out -name '*.geode' | head -n 1)
           if [ -z "$GEODE" ]; then echo "No .geode file was built."; exit 1; fi
-          cp "$GEODE" "sketch $SHORT.geode"
-          curl --fail -sS -F "payload_json={\"content\":\"**sketch $SHORT** (GD $GD)\"}" -F "files[0]=@sketch $SHORT.geode" "$WEBHOOK"
+          NAME="sketch $SHORT (GD $GD).geode"
+          cp "$GEODE" "$NAME"
+          curl --fail -sS -F "payload_json={\"content\":\"**sketch $SHORT** (GD $GD)\"}" -F "files[0]=@$NAME" "$WEBHOOK"
           git tag "$TAG"
           git push origin "$TAG"
           echo "Posted sketch $SHORT to #archives."

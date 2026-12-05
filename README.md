@@ -117,6 +117,30 @@ minutes of the game on disk (Windows' own encoder, on the graphics chip when it 
 and that bit becomes one .mp4 in the Clips folder: real gameplay in real time, 480p / 720p / 1080p, 30 or 60 FPS,
 game sound and your microphone. If a hack like noclip is on, the clip gets a red "CHEATS ON" stamp burned in.
 
+**New in v1.50** (ideas from the sketch Discord):
+- **Find a setting**: a search box at the top of every tab. Type "noclip" or "clips" and jump straight there.
+- **Songs** (Extra): auto download a level's song when you open it; delete GD's downloaded songs when you leave a level (never NONGs).
+- **Click Between Frames** (Extra): opens CBF's own settings to turn it (or Click on Steps) on and off, or helps you get it.
+- **Level look** (Visual): no ghost trail, no particles in levels, orb size (anything but 1.00x counts as a hack).
+- **Platformer macros** (Bot): left, right and jump are recorded; the replay bot also keeps your sideways speed exact.
+- **Performance boost + Free up memory** (Extra): the game gets priority and a faster Windows timer; drop unused pictures.
+- **Painted icon** (Visual, Sketch Vision): your icon gets the sketch style too.
+- **Texture packs** (Extra): put pack folders in sketch's "texture packs" folder, pick one, restart.
+- **Practice path** (Extra): famous levels from easy demon to extreme demon, in order. Click one to search for it.
+
+**New in v1.501**:
+- **Death map** (Practice tab): sketch counts where you die on each level. Red marks on the progress bar show the
+  worst spots (yellow = a few deaths, red = lots), with a bracket over your hardest part. The Practice tab has a bar chart too.
+- **Ghost race** (Practice tab): your best run from the start (normal mode, no hacks) becomes a see-through ghost of
+  your icon that plays next to you. A timer shows how many seconds you're ahead or behind.
+- **Practice coach** (Practice tab): attempts, time played, your best, your hardest part, whether your runs are
+  getting longer, and tips. Plus a **daily streak**: play any level for 5 minutes a day to keep it going.
+- **Photo mode** (Extra tab, **F10**): freezes the level and hides the game's buttons and bars. Zoom in and move
+  around (only inside what was already on screen, so it can't be used to look ahead), pick any Sketch Vision look,
+  and save a PNG up to 4x bigger than your screen to the "photos" folder.
+- **Beat drawing** (Visual tab, Sketch Vision): sketch listens to the song and the lines jump, thicken and wobble on every beat.
+- Screenshots (and photos) are now squeezed properly, so the PNG files are much smaller.
+
 **Light mode** (new, Extra tab): for slower PCs (like 4 GB of memory or a basic Intel graphics chip). sketch turns it on
 by itself the first time on a PC like that: Sketch Vision draws at 2/3 size and gets stretched (much less work), the
 heavy menu effects turn off, and clips stay at 720p, 30 FPS.
@@ -142,7 +166,7 @@ Big updates (like v1.40 -> v1.50) are posted to #archives automatically by the b
 You need a free GitHub account. GitHub's computers build the mod for you.
 There are **no folders** to upload, just files.
 
-1. Unzip the zip I sent (for example `sketch v1.451.zip`).
+1. Unzip the zip I sent (for example `sketch v1.501.zip`).
 2. On github.com, tap **+** (top right), then **New repository**. Name it `sketchbook-menu`,
    tick **Add a README file**, and tap **Create repository**.
 3. Tap **Add file**, then **Upload files**. Pick **all the files** from the unzipped folder

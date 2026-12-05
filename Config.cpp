@@ -51,6 +51,8 @@ void visitAll(MenuConfig& c, V& v) {
     F(botMode); F(fixInterval); F(blockInputOnPlay); F(autoStopAtEnd); F(macroName); F(importOffset); F(importDir); F(frameStepper);
     F(stepKey); F(stepToggleKey);
     F(clipOn); F(clipKeep); F(clipKey); F(clipRes); F(clipFps); F(clipGame); F(clipMic); F(clipGameVol); F(clipMicVol); F(lightMode); F(lightChecked);
+    F(autoSong); F(deleteSongs); F(noGhostTrail); F(noParticles); F(orbScale); F(perfBoost); F(texturePack); F(visionIcon);
+    F(deathMap); F(ghostOn); F(ghostAlpha); F(ghostMyColors); F(ghostPractice); F(ghostRace); F(photoKey); F(photoScale); F(beatDraw); F(beatStrength);
     // predict
     F(predictTiming); F(predictMargin); F(predictBudget); F(predictVerify); F(predictShow); F(predictFormat);
     F(predictDir);
@@ -169,10 +171,14 @@ void sanitize(MenuConfig& c) {
     c.uiScale = clamp(c.uiScale, 0.6f, 2.0f);
     c.visionStyle = clamp(c.visionStyle, 0, 15);
     c.clipKeep = clamp(c.clipKeep, 0, 3);
+    c.ghostAlpha = clamp(c.ghostAlpha, 0.1f, 1.f);
+    c.photoScale = clamp(c.photoScale, 0, 2);
+    c.beatStrength = clamp(c.beatStrength, 0.2f, 2.f);
     c.clipRes = clamp(c.clipRes, 0, 2);
     c.clipFps = clamp(c.clipFps, 0, 1);
     c.clipGameVol = clamp(c.clipGameVol, 0.f, 2.f);
-    c.clipMicVol = clamp(c.clipMicVol, 0.f, 3.f);  // 15 = Dimension Rift (Vision/Gui fall back to Pencil if it's locked)
+    c.clipMicVol = clamp(c.clipMicVol, 0.f, 3.f);
+    c.orbScale = clamp(c.orbScale, 0.25f, 3.f);  // 15 = Dimension Rift (Vision/Gui fall back to Pencil if it's locked)
     c.animSpeed = clamp(c.animSpeed, 0.f, 3.f);
     c.outline = clamp(c.outline, 1.f, 6.f);
     c.rounding = clamp(c.rounding, 0.f, 16.f);

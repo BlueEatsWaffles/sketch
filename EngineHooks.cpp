@@ -20,6 +20,10 @@
 
 #include <imgui-cocos.hpp>
 #include "Clips.hpp"
+#include "Tweaks.hpp"
+#include "Beat.hpp"
+#include "Photo.hpp"
+#include "Practice.hpp"
 
 using namespace geode::prelude;
 
@@ -49,6 +53,10 @@ class $modify(SKScheduler, CCScheduler) {
         if (render::active()) render::capture(realDt);
         render::tick(realDt);
         clips::tick();
+        tweaks::tick(realDt);
+        photo::tick(realDt);
+        practice::tick(realDt);
+        beat::tick(realDt);
     }
 };
 
@@ -78,6 +86,8 @@ bool handleKey(int key, bool down, bool repeat) {
 
     // typing in a text box: let ImGui have the keys
     if (ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput) return false;
+    // photo mode uses the movement keys itself (and keeps them from the frozen level)
+    if (photo::active() && photo::key(key, down, repeat)) return true;
     if (key == c.slowmoKey && !repeat) hacks::setSlowHeld(down);  // hold to slow down
     if (!down) return false;
 
@@ -95,6 +105,11 @@ bool handleKey(int key, bool down, bool repeat) {
         std::string path;
         if (render::screenshot(path)) overlay::toast("Screenshot saved", overlay::Good);
         else overlay::toast("Couldn't take a screenshot", overlay::Bad);
+        return true;
+    }
+
+    if (key == c.photoKey && !repeat) {
+        photo::toggle();
         return true;
     }
 

@@ -2,6 +2,8 @@
 #include "Bot.hpp"
 #include "Predict.hpp"
 #include "Config.hpp"
+#include "Ghost.hpp"
+#include "Photo.hpp"
 #include "Hacks.hpp"
 #include "Render.hpp"
 #include "Stats.hpp"
@@ -207,6 +209,21 @@ void drawLabels(ImDrawList* dl, PlayLayer* pl, ImVec2 o, ImVec2 sz) {
     }
 }
 
+// Ghost race: how far ahead of (or behind) your best run you are, near the top of the screen.
+void drawRace(ImDrawList* dl, ImVec2 o, ImVec2 sz) {
+    if (photo::active()) return;
+    std::string t = ghost::raceText();
+    if (t.empty()) return;
+    auto const& c = cfg();
+    float size = 18.f * c.lblScale;
+    ImVec2 ts = ui::textSize(t.c_str(), nullptr, size);
+    bool ahead = t.find("ahead") != std::string::npos || t.find("Past") != std::string::npos;
+    bool behind = t.find("behind") != std::string::npos;
+    ImU32 col = ahead ? IM_COL32(110, 240, 140, 255) : (behind ? IM_COL32(255, 130, 110, 255) : IM_COL32(255, 255, 255, 255));
+    ImU32 black = IM_COL32(0, 0, 0, 200);
+    outlinedText(dl, ImVec2(o.x + (sz.x - ts.x) * 0.5f, o.y + sz.y * 0.085f), size, col, black, t.c_str());
+}
+
 // Two boxes that light up while you hold the button (great for showcases).
 void drawInputs(ImDrawList* dl, ImVec2 o, ImVec2 sz) {
     auto const& c = cfg();
@@ -368,6 +385,7 @@ void draw(float dt) {
     if (auto pl = hacks::playLayer()) {
         drawFlash(dl, o, sz);
         drawLabels(dl, pl, o, sz);
+        drawRace(dl, o, sz);
         drawInputs(dl, o, sz);
         drawPredict(dl, o, sz);
     }

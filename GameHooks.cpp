@@ -6,8 +6,12 @@
 #include "Render.hpp"
 #include "Stats.hpp"
 #include "Vision.hpp"
+#include "Tweaks.hpp"
 #include "Clips.hpp"
 #include "Visuals.hpp"
+#include "Practice.hpp"
+#include "Ghost.hpp"
+#include "Photo.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
@@ -23,9 +27,17 @@ class $modify(SKPlayLayer, PlayLayer) {
         stats::onLevelEnter();
         visuals::onLevelEnter();
         vision::onLevelGone();
+        practice::forgetLevel();
+        ghost::forgetLevel();
         hacks::g_inInit = true;
         bool ok = PlayLayer::init(level, dontCreateObjects);
         hacks::g_inInit = false;
+        if (ok) {
+            tweaks::onLevelStart(this);
+            // (usually already done by the first restart inside init)
+            practice::ensureLevel(this);
+            ghost::ensureLevel(this);
+        }
         return ok;
     }
 
@@ -40,6 +52,8 @@ class $modify(SKPlayLayer, PlayLayer) {
         visuals::onReset(this);
         vision::onRestart();
         bot::onReset(this, hacks::g_inInit);
+        practice::onReset(this);
+        ghost::onReset(this);
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {
@@ -66,6 +80,8 @@ class $modify(SKPlayLayer, PlayLayer) {
             visuals::addDeathMarker(this, player);
             vision::onDeath(player);
             stats::onDeath(this);
+            practice::onDeath(this);
+            ghost::onDeath(this);
             hacks::onDeath(this);
             render::onDeath();
         }
@@ -81,6 +97,8 @@ class $modify(SKPlayLayer, PlayLayer) {
         PlayLayer::levelComplete();
         m_isTestMode = prevTest;
         stats::onComplete();
+        practice::onComplete(this);
+        ghost::onComplete(this);
         vision::onWin();
         bot::onComplete();
         render::onLevelComplete();
@@ -90,6 +108,10 @@ class $modify(SKPlayLayer, PlayLayer) {
         predictor::onQuit();
         bot::onQuit();
         render::onQuit();
+        tweaks::onLevelQuit(this);
+        photo::onLevelGone();
+        practice::onQuit(this);
+        ghost::onQuit(this);
         vision::onLevelGone();
         saveConfigIfChanged();
         PlayLayer::onQuit();
@@ -116,6 +138,10 @@ class $modify(SKPlayLayer, PlayLayer) {
     }
 
     void pauseGame(bool unfocused) {
+        if (photo::active()) {  // Esc / pause button leaves photo mode instead
+            if (!unfocused) photo::leave();
+            return;
+        }
         if (unfocused && cfg().noUnfocusPause) return;
         PlayLayer::pauseGame(unfocused);
     }
@@ -138,6 +164,7 @@ class $modify(SKPlayLayer, PlayLayer) {
 
 class $modify(SKGameLayer, GJBaseGameLayer) {
     void handleButton(bool down, int button, bool isPlayer1) {
+        if (photo::active() && hacks::asPlay(this)) return;  // the level is frozen for a photo
         if (predictor::active() && !bot::injecting()) return;  // the Pathfinder bot is driving
         if (predictor::asking() && !bot::injecting()) return;  // answering "save it?" - don't jump
         auto pl = hacks::asPlay(this);
@@ -171,12 +198,15 @@ class $modify(SKGameLayer, GJBaseGameLayer) {
             bot::afterTick(this);
             stats::afterTick(this);
             visuals::afterTick(this);
+            ghost::afterTick(hacks::asPlay(this));
         }
     }
 
     void update(float dt) {
         // Pathfinder won and is asking "save it?": the level waits at the start.
         if (predictor::asking() && hacks::asPlay(this)) return;
+        // Photo mode: the level stays frozen while you take pictures.
+        if (photo::active() && hacks::asPlay(this)) return;
         // Pathfinder: the bot runs the level itself, one tick at a time.
         if (predictor::active()) {
             if (auto pl = hacks::asPlay(this)) {

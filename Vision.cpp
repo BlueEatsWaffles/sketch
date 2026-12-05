@@ -1,4 +1,5 @@
 #include "Vision.hpp"
+#include "Beat.hpp"
 #include "Clips.hpp"
 #include "Config.hpp"
 #include "Unlock.hpp"
@@ -67,7 +68,7 @@ enum StatsU { S_TEX, S_PX, S_BLOCK, S_OVER, S_HASOVER };
 enum BlurU { B_TEX, B_DIR };
 enum SketchU {
     K_TEX, K_STATS, K_RES, K_K, K_SEED, K_P0, K_P1, K_INK, K_CRAYON, K_OVER, K_HASOVER,
-    K_ERASE, K_ERASER, K_STAR, K_STAR2, K_POOF, K_POOFCOL, K_MODE, K_TIME, K_CLICK, K_COUNT
+    K_ERASE, K_ERASER, K_STAR, K_STAR2, K_POOF, K_POOFCOL, K_MODE, K_TIME, K_CLICK, K_BEAT, K_COUNT
 };
 
 struct Prog {
@@ -179,7 +180,8 @@ void setup() {
               makeProgram(g.blur, shaders::kBlur, {"u_tex", "u_dir"}) &&
               makeProgram(g.sketch, shaders::kSketch,
                           {"u_tex", "u_stats", "u_res", "u_k", "u_seed", "u_p0", "u_p1", "u_ink", "u_crayon", "u_over",
-                           "u_hasOver", "u_erase", "u_eraser", "u_star", "u_star2", "u_poof", "u_poofCol", "u_mode", "u_time", "u_click"});
+                           "u_hasOver", "u_erase", "u_eraser", "u_star", "u_star2", "u_poof", "u_poofCol", "u_mode", "u_time", "u_click",
+                           "u_beat"});
     glUseProgram(static_cast<GLuint>(prog));
     if (!ok) {
         g.broken = true;
@@ -252,6 +254,7 @@ void drawQuad() {
 }
 
 float wiggleSeed() {
+    if (cfg().beatDraw) return static_cast<float>(beat::count() % 3u);  // Beat drawing: new lines on every beat
     if (!cfg().visionWiggle) return 0.f;
     return static_cast<float>(static_cast<long long>(g_clock * 12.0) % 3);  // 3 looks, 12 swaps a second
 }
@@ -508,6 +511,7 @@ void process(Surf& S) {
 
     // the player(s) alone, drawn by cocos2d itself into our picture
     auto plist = players();
+    if (cfg().visionIcon) plist.clear();  // your icon gets the sketch look too (no outline, not redrawn on top)
     bool hasOver = !plist.empty();
     if (hasOver) drawPlayersAlone(S, plist);
 
@@ -578,7 +582,9 @@ void process(Surf& S) {
     glUniform2f(P.u[K_RES], static_cast<float>(lw), static_cast<float>(lh));
     glUniform1f(P.u[K_K], lk);
     glUniform1f(P.u[K_SEED], wiggleSeed());
-    glUniform4f(P.u[K_P0], st.p0[0], st.p0[1], st.p0[2], st.p0[3]);
+    float bp = cfg().beatDraw ? beat::pulse() : 0.f;  // Beat drawing: thicker, wobblier lines right on a beat
+    glUniform4f(P.u[K_P0], st.p0[0] * (1.f + 0.45f * bp), st.p0[1], st.p0[2], st.p0[3]);
+    glUniform1f(P.u[K_BEAT], bp);
     glUniform4f(P.u[K_P1], st.p1[0], st.p1[1], st.p1[2], st.p1[3]);
     glUniform3f(P.u[K_INK], st.ink[0], st.ink[1], st.ink[2]);
     glUniform1f(P.u[K_CRAYON], st.crayon);

@@ -30,6 +30,8 @@ PState grab(PlayerObject* p) {
     s.y = p->getPositionY();
     s.rot = p->getRotation();
     s.yVel = p->m_yVelocity;
+    s.xVel = p->m_platformerXVelocity;
+    s.left = p->m_isGoingLeft;
     return s;
 }
 
@@ -38,6 +40,10 @@ void put(PlayerObject* p, PState const& s) {
     p->setPosition(ccp(s.x, s.y));
     p->setRotation(s.rot);
     p->m_yVelocity = s.yVel;
+    if (p->m_isPlatformer) {
+        p->m_platformerXVelocity = s.xVel;
+        p->m_isGoingLeft = s.left;
+    }
 }
 
 void releaseAll(GJBaseGameLayer* g) {
@@ -62,13 +68,20 @@ void wrState(std::ofstream& o, PState const& s) {
     wr(o, s.y);
     wr(o, s.rot);
     wr(o, s.yVel);
+    wr(o, s.xVel);
+    wr(o, static_cast<uint8_t>(s.left));
 }
-bool rdState(std::ifstream& i, PState& s) {
-    return rd(i, s.x) && rd(i, s.y) && rd(i, s.rot) && rd(i, s.yVel);
+bool rdState(std::ifstream& i, PState& s, uint32_t version) {
+    if (!(rd(i, s.x) && rd(i, s.y) && rd(i, s.rot) && rd(i, s.yVel))) return false;
+    if (version < 2) return true;  // made before platformer support
+    uint8_t left = 0;
+    if (!(rd(i, s.xVel) && rd(i, left))) return false;
+    s.left = left != 0;
+    return true;
 }
 
 constexpr uint32_t kMagic = 0x434D4B53;  // "SKMC"
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2;  // 2 = platformer speed + direction in the fixes
 
 }  // namespace
 
@@ -296,7 +309,7 @@ bool load(std::string const& name, std::string& err) {
         return false;
     }
     uint32_t magic = 0, version = 0, n = 0;
-    if (!rd(i, magic) || magic != kMagic || !rd(i, version) || version != kVersion) {
+    if (!rd(i, magic) || magic != kMagic || !rd(i, version) || version < 1 || version > kVersion) {
         err = "This file is not a sketch macro.";
         return false;
     }
@@ -328,7 +341,7 @@ bool load(std::string const& name, std::string& err) {
     m.fixes.resize(n);
     for (auto& x : m.fixes) {
         uint8_t d = 0;
-        if (!rd(i, x.frame) || !rd(i, d) || !rdState(i, x.a) || !rdState(i, x.b)) {
+        if (!rd(i, x.frame) || !rd(i, d) || !rdState(i, x.a, version) || !rdState(i, x.b, version)) {
             err = "Broken file.";
             return false;
         }

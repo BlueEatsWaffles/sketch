@@ -230,6 +230,28 @@ struct MenuConfig {
     // Light mode: lighter on slower PCs (Sketch Vision drawn smaller, fewer menu effects)
     bool lightMode = false;
     bool lightChecked = false;  // sketch already checked once if this PC is a slower one
+    // tweaks (ideas from the sketch Discord)
+    bool autoSong = false;      // opening a level downloads its song
+    bool deleteSongs = false;   // leaving a level deletes its downloaded song (saves space)
+    bool noGhostTrail = false;
+    bool noParticles = false;   // in levels
+    float orbScale = 1.f;       // orb size (not 1 = counts as a hack)
+    bool perfBoost = false;     // the game gets priority + smoother timer
+    char texturePack[128] = ""; // folder name in "texture packs" ("" = none)
+    bool visionIcon = false;    // Sketch Vision draws your icon in the style too
+    // practice: death map, ghost race (the coach is always counting)
+    bool deathMap = true;       // red marks on the progress bar where you die the most
+    bool ghostOn = false;       // race a see-through copy of your best run
+    float ghostAlpha = 0.45f;   // how solid the ghost is
+    bool ghostMyColors = true;  // ghost in your icon's colors (off = white ghost)
+    bool ghostPractice = true;  // show the ghost in practice mode too
+    bool ghostRace = true;      // "Ghost: 0.42 s ahead" under the progress bar
+    // photo mode
+    int photoKey = 0x79;        // F10
+    int photoScale = 1;         // 0 = screen size, 1 = 2x, 2 = 4x
+    // beat drawing: Sketch Vision lines dance to the song
+    bool beatDraw = false;
+    float beatStrength = 1.f;
     bool muteUnfocused = false;
 
     // ---- render (video maker) --------------------------------------------

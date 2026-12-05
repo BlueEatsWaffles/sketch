@@ -203,6 +203,7 @@ uniform float u_mode;        // 0 notebook (Pencil, Pen, Crayon), 1 Static, 2 Me
                              // 6 Neon, 7 Watercolor, 8 Pixel, 9 Manga, 10 Glitch, 11 Underwater, 12 Matrix, 13 Dimension Rift
 uniform float u_time;        // seconds, for the moving parts of the special looks
 uniform vec4 u_click;        // Manga speed lines: player x, y (px), seconds since the last click, player size (px; 0 = none)
+uniform float u_beat;        // Beat drawing: 1 right on a beat of the song, fading back to 0
 
 vec3 sv_lift(vec3 c, float dark, float gain) {
     return clamp(mix(c, sqrt(c), dark) * gain, 0.0, 1.0);
@@ -234,9 +235,10 @@ void main() {
     // 1. wobble: nudge where we read the screen along a smooth noise field
     vec2 cell = px / (70.0 * k) + vec2(u_seed * 17.31, u_seed * 9.73);
     vec2 d = vec2(sv_noise(cell), sv_noise(cell + vec2(31.7, 12.9))) - 0.5;
-    vec2 uv = v_uv + d * (5.2 * k) / u_res;
+    vec2 uv = v_uv + d * ((5.2 + 6.0 * u_beat) * k) / u_res;  // (beats make the lines jump more)
     float tvFrame = floor(u_time * 24.0);  // Static: the fuzz changes 24 times a second
     if (realPic || mNeon) uv = v_uv;  // the real picture / steady neon tubes: no wobble
+    uv = 0.5 + (uv - 0.5) * (1.0 - 0.008 * u_beat);  // Beat drawing: the picture bumps toward you a tiny bit
     float pixSize = 6.0 * k;                 // Pixel: how big one chunky pixel is
     if (mPixel) uv = (floor(px / pixSize) + 0.5) * pixSize / u_res;
     vec2 mCell = vec2(12.0, 16.0) * k;       // Matrix: one letter's spot
@@ -369,12 +371,12 @@ void main() {
         // Metallic: brushed steel with a soft shine sweeping across now and then
         float brush = sv_noise(vec2(px.x / (260.0 * k), px.y / (1.1 * k))) * 0.6 + sv_noise(vec2(px.x / (90.0 * k), px.y / (0.6 * k)) + 3.0) * 0.4;
         vec3 steel = vec3(0.56, 0.585, 0.63) * (0.84 + 0.22 * brush);
-        float sweep = v_uv.x * 0.8 + v_uv.y * 0.5 - fract(u_time * 0.09) * 3.2 + 0.6;
+)SV"
+    R"SV(        float sweep = v_uv.x * 0.8 + v_uv.y * 0.5 - fract(u_time * 0.09) * 3.2 + 0.6;
         steel += vec3(0.20, 0.21, 0.22) * exp(-sweep * sweep * 22.0);
         steel *= 0.90 + 0.16 * v_uv.y;  // a bit brighter at the top, like light from above
         paper = steel;
-)SV"
-    R"SV(    } else if (mHell) {
+    } else if (mHell) {
         // Hell: charred ground, glowing cracks, fire rising from below
         float ash = sv_noise(px / (18.0 * k)) * 0.6 + sv_noise(px / (5.0 * k) + 9.0) * 0.4;
         vec3 burnt = mix(vec3(0.03, 0.012, 0.01), vec3(0.11, 0.035, 0.022), ash);
@@ -573,12 +575,12 @@ void main() {
         vec3 chalk = mix(vec3(0.96, 0.96, 0.93), clamp(hue, 0.0, 1.0), 0.62 * colored);
         chalk = mix(chalk, vec3(1.0), 0.22);
         vec2 sr = vec2(px.x * 0.8 + px.y * 0.6, px.y * 0.8 - px.x * 0.6);
-        float strokes = smoothstep(0.42, 0.62, sv_noise(vec2(sr.x / (3.0 * k), sr.y / (26.0 * k))));
+)SV"
+    R"SV(        float strokes = smoothstep(0.42, 0.62, sv_noise(vec2(sr.x / (3.0 * k), sr.y / (26.0 * k))));
         float fillA = clamp(wm * 0.55 + shade * 0.3 + smoothstep(0.55, 0.95, lum) * 0.35, 0.0, 1.0) * (0.35 + 0.65 * strokes) * grainA;
         vec3 b = paper;
         b = mix(b, chalk * 0.82, fillA * 0.5);
-)SV"
-    R"SV(        b = mix(b, chalk, ha * 0.35 * grainA);
+        b = mix(b, chalk, ha * 0.35 * grainA);
         b += vec3(0.10, 0.11, 0.10) * wideEdge * (0.5 + 0.5 * cg);  // chalk dust around the lines
         b = mix(b, chalk, clamp(line * u_p0.w * (0.7 + 0.3 * strong) * grainA, 0.0, 1.0));
         col = b;
@@ -777,11 +779,11 @@ void main() {
         float swirl = atan(cc2.y, cc2.x) + rad * 3.0 - u_time * 0.12;
         vec2 sp2 = vec2(cos(swirl), sin(swirl)) * rad * 3.0;
         float neb = sv_noise(sp2 * 2.2 + 3.0) * 0.6 + sv_noise(sp2 * 5.0 - u_time * 0.05) * 0.4;
-        vec3 voidCol = mix(vec3(0.02, 0.0, 0.06), vec3(0.42, 0.08, 0.6), smoothstep(0.35, 0.8, neb));
+)SV"
+    R"SV(        vec3 voidCol = mix(vec3(0.02, 0.0, 0.06), vec3(0.42, 0.08, 0.6), smoothstep(0.35, 0.8, neb));
         voidCol = mix(voidCol, vec3(0.1, 0.55, 0.9), smoothstep(0.6, 0.95, sv_noise(sp2 * 3.1 + 7.0)) * 0.6);
         voidCol += vec3(1.0, 0.75, 1.0) * exp(-rad * rad * 18.0) * (0.55 + 0.2 * sin(u_time * 2.0));  // the heart of the rift
-)SV"
-    R"SV(        vec2 sc2 = floor(px / (3.0 * k));
+        vec2 sc2 = floor(px / (3.0 * k));
         voidCol += vec3(step(0.9965, sv_hash(sc2)) * (0.5 + 0.5 * sin(u_time * 4.0 + sv_hash(sc2 + 2.0) * 30.0)));
         // you can still see the level's outlines through the holes, so nothing is hidden while you play
         voidCol += texture2D(u_tex, v_uv).rgb * 0.14;
@@ -977,20 +979,21 @@ void main() {
                 vec2 wq = e.x < e.y ? vec2(px.y / (90.0 * k), px.x / (3.0 * k)) : vec2(px.x / (90.0 * k), px.y / (3.0 * k));
                 col = vec3(0.47, 0.30, 0.16) * (0.78 + 0.3 * sv_noise(wq)) * (0.78 + 0.22 * smoothstep(0.0, fw, dE));
             } else {
-                col *= 1.0 - 0.4 * (1.0 - smoothstep(fw, fw + 7.0 * k, dE));  // its shadow on the board
+)SV"
+    R"SV(                col *= 1.0 - 0.4 * (1.0 - smoothstep(fw, fw + 7.0 * k, dE));  // its shadow on the board
             }
         } else {
             // a comic panel: white gutter, then a thick black border
             float gut = 16.0 * k;
             col = mix(col, vec3(0.975, 0.97, 0.955), 1.0 - smoothstep(gut - 3.5 * k, gut - 2.5 * k, dE));
             col = mix(col, vec3(0.05), 1.0 - smoothstep(2.6 * k, 3.6 * k, abs(dE - gut)));
-)SV"
-    R"SV(        }
+        }
     } else if (mSea || mRift || mMatrix) {
         vec2 vq = (v_uv - 0.5) * vec2(1.0, 1.2);
         col *= 1.0 - (mRift ? 0.6 : 0.45) * dot(vq, vq);
     }
 
+    col *= 1.0 + 0.07 * u_beat;  // Beat drawing: a small flash on the beat
     gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 )SV";

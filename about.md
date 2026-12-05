@@ -22,6 +22,13 @@ A hand-drawn, notebook-style mod menu. Press **Tab** to open it (change the key 
 - **Black Hole theme**: an animated black hole on your menu page. Free with the code from the sketch Discord.
 - **Instant replay**: sketch records in the background. Press F11 and the last 30 seconds to 5 minutes become a video
   (720p, game sound + your mic). Light on slower PCs, and clips get a "CHEATS ON" stamp if a hack is on
+- **New in v1.50**: auto song download, delete songs after playing, Click Between Frames settings, no ghost trail,
+  no particles, orb size, platformer macros, performance boost + free memory, painted icons in Sketch Vision,
+  texture packs, a "Find a setting" search box and a practice path from easy demons to extreme demons
+- **New in v1.501**: a **Practice** tab with a death map (where you die the most, right on the progress bar),
+  ghost race (race a see-through copy of your best run), a practice coach (hardest part, are you getting better?)
+  and a daily streak. Plus **photo mode** (freeze, zoom in, save a picture up to 4x your screen) and **beat drawing**
+  (Sketch Vision lines jump to the music)
 - **Light mode**: on slower PCs sketch turns itself down (Sketch Vision drawn smaller, fewer menu effects)
 - **Accounts**: make a free sketch account (you stay logged in on your PC) and switch between accounts. Connect Discord if you want:
   Moderators get Black Hole and Dimension Rift automatically, and Creators get everything plus the Versions tab
