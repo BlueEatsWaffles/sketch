@@ -1917,6 +1917,28 @@ void tabPractice() {
         ui::keybind("Frame Gaps on/off key", &c.frameGapsKey);
         std::string st = framegaps::status();
         ui::status(framegaps::platformerLevel() ? 1 : 2, st.c_str(), "");
+        if (ui::button("Save a Frame Gaps report##fgrep", v2(-1.f, 0))) {
+            std::string where;
+            if (framegaps::saveReport(where)) {
+                overlay::toast("Saved \"frame gaps report.txt\"", overlay::Good);
+                render::openFolder(render::saveDirStr());
+            } else {
+                overlay::toast("Couldn't save the report", overlay::Bad);
+            }
+        }
+        ui::note("If the band doesn't match how the game plays, play the part, then save a report and send the file. "
+                 "It shows exactly where the physics copy is off.");
+        static double fgArmed = -100.0;
+        bool fgSure = ImGui::GetTime() - fgArmed < 3.0;
+        if (ui::button(fgSure ? "Click again to forget it##fgforget" : "Forget the learned physics##fgforget", v2(-1.f, 0))) {
+            if (fgSure) {
+                framegaps::forgetPhysics();
+                fgArmed = -100.0;
+                overlay::toast("Frame Gaps will learn again from scratch", overlay::Good);
+            } else {
+                fgArmed = ImGui::GetTime();
+            }
+        }
         ui::note("Works out the gap with its own copy of the game's physics, and learns the exact numbers by watching you play. "
                  "Things that move (move triggers) and a few special objects (teleports, dash orbs) aren't predicted: "
                  "the band starts fresh after them.");

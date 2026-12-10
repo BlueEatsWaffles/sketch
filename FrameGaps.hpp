@@ -35,5 +35,8 @@ void overlayNodes(std::vector<cocos2d::CCNode*>& out);
 // for the menu
 std::string status();
 bool platformerLevel();
+bool saveReport(std::string& where);  // writes "frame gaps report.txt" (to help fix the physics)
+void forgetPhysics();                 // throw away what it learned
+void saveLearned();                   // keep what it learned for next time (on exit)
 
 }  // namespace framegaps

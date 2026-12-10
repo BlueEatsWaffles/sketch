@@ -26,6 +26,9 @@ jobs:
         with:
           sdk: v6.1.0
           combine: true
+          # The game's "bindings" list, pinned to a version that works with Geode v6.1.0
+          # (the newest one, from Dec 9 2026, needs a newer Geode and breaks the build)
+          bindings-ref: 0a13c8c7ea7abd40c35ce0a11a7bc024bd8a4e88
 
   package:
     name: Package builds

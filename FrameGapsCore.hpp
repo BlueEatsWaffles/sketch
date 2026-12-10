@@ -150,6 +150,10 @@ class Sim {
 public:
     // start from the real player(s) at tick 0. dx = x moved per tick.
     void start(World* w, Params const& prm, Settings const& s, State const& first, int players, float x, float dx);
+    // start from several states at once (the real one plus ones an older guess still had)
+    void start(World* w, Params const& prm, Settings const& s, std::vector<State> const& firsts, int players, float x, float dx);
+    // the states at this tick that can still get through (false if that tick isn't kept anymore)
+    bool aliveAt(int tick, std::vector<State>& out) const;
     void clear();
     bool running() const { return m_world != nullptr; }
     // add up to n more ticks (returns how many it added; 0 = nothing alive anymore / stopped)

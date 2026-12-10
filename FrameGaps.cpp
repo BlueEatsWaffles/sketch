@@ -1,6 +1,7 @@
 #include "FrameGaps.hpp"
 #include "Config.hpp"
 #include "FrameGapsCore.hpp"
+#include "Paths.hpp"
 #include "Predict.hpp"
 #include "Util.hpp"
 
@@ -9,8 +10,15 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <thread>
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
 
 using namespace geode::prelude;
 
@@ -228,6 +236,7 @@ struct Snap {
 
 struct StartInfo {
     fgcore::State state;
+    int seedTick = -1;  // also start from what the old guess still had at this tick (-1 = no)
     int players = 1;
     float x = 0, dx = 1.3f;
     fgcore::Params prm;
@@ -306,6 +315,8 @@ public:
 
 private:
     void loop() {
+        // thinking is less important than the game itself
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         fgcore::Sim sim;
         LocalWorld world;
         int myGen = -1;
@@ -340,7 +351,24 @@ private:
                     world.covered = m_gathered;
                     StartInfo si = m_start;
                     lk.unlock();
-                    sim.start(&world, si.prm, si.set, si.state, si.players, si.x, si.dx);
+                    // The real you, plus (when the old guess was only a little off) every state the old
+                    // guess still had right here, so the band stays as wide as it really is.
+                    std::vector<fgcore::State> firsts{si.state};
+                    std::vector<fgcore::State> old;
+                    if (running && si.seedTick >= 0 && std::fabs(sim.xAt(si.seedTick) - si.x) < 3.f && sim.aliveAt(si.seedTick, old)) {
+                        for (auto& o : old) {
+                            for (int p = 0; p < si.players; p++) {
+                                o.p[p].floor = si.state.p[p].floor;
+                                o.p[p].ceil = si.state.p[p].ceil;
+                                if (o.p[p].mode != si.state.p[p].mode) o.p[p].flags |= fgcore::F_DEAD;  // wrong mode: drop it
+                            }
+                            bool ok = true;
+                            for (int p = 0; p < si.players; p++)
+                                if (o.p[p].flags & fgcore::F_DEAD) ok = false;
+                            if (ok) firsts.push_back(o);
+                        }
+                    }
+                    sim.start(&world, si.prm, si.set, firsts, si.players, si.x, si.dx);
                     running = true;
                     lk.lock();
                 }
@@ -433,45 +461,116 @@ struct HistTick {
     std::vector<fgcore::Span> s[2];
 };
 
-struct G {
+// the level's floor / ceiling, learned when you touch them (flying parts)
+struct BoundSample {
+    float x, y;
+    bool ceil;
+};
+
+// for the report: what really happened each tick, and what the guess thought one tick earlier
+struct TickLog {
+    int tick;
+    float x, y, vy, hw, hh, predY, predVy;
+    uint8_t mode, flags;  // 1 mini, 2 upside down, 4 holding, 8 on ground
+    int8_t inside;        // 1 inside the band, 0 outside, -1 not worked out yet
+};
+struct EventLog {
+    int tick;
+    float x, y;
+    std::string what;
+};
+
+bool flyingMode(int m) {
+    return m == fgcore::Ship || m == fgcore::Ufo || m == fgcore::Wave || m == fgcore::Swing || m == fgcore::Ball ||
+           m == fgcore::Spider;
+}
+
+// Kept for the whole level (all attempts)
+struct Level {
     PlayLayer* pl = nullptr;
-    // level objects
-    std::vector<Obj> index;
-    std::vector<Obj> big;  // very wide objects (always checked)
+    std::vector<Obj> index, big;
     float maxHalf = 60.f;
-    PlayLayer* indexFor = nullptr;
     unsigned indexCount = 0;
-    int indexAt = 0;
+    std::vector<BoundSample> bounds;
+    std::vector<float> modeChanges;  // where your game mode changed
+    bool everAnchored = false;
+    CCDrawNode* squares = nullptr;
+    bool hold[2] = {false, false};
+    std::vector<TickLog> log;  // ring
+    size_t logAt = 0;
+    std::vector<EventLog> events;
+    int logTick = 0;
+};
+Level lv;
+
+// One attempt (reset on every respawn)
+struct Attempt {
     float gathered = -1e9f;
-    // the guess
     bool anchored = false;
     bool dead = false;
     int gen = -1;
-    int tick = 0;             // ticks since the guess started
-    int anchorTick = 0;       // real ticks counter at the last start
+    int tick = 0;        // ticks since the guess started
+    int anchorTick = 0;  // realTicks at the last start
     int realTicks = 0;
     int players = 1;
     bool dual = false, twoP = false;
     Real prev[2];
-    bool hold[2] = {false, false}, tickHold[2] = {false, false};
+    bool tickHold[2] = {false, false};
     float dx = 0.f;
     std::vector<Tr> trail[2];
     std::vector<HistTick> hist;
-    Snap snap;
+    Snap snap, prevSnap;
     bool needAnchor = false;
-    int restarts = 0;
-    int minGap = 15;          // ticks between "it can't explain this" restarts
-    // drawing
-    CCDrawNode* squares = nullptr;
-    // ground lines: 0 = the line is where the ground layer is, 90 = 90 units above it, -1 = don't know yet
-    int groundOff = -1;
+    int minGap = 15;     // ticks between "it can't explain this" restarts
+    int outside = 0;     // ticks in a row you were outside the band
+    int stuck[2] = {0, 0};
+    int lastBoundCheck = -100;
+    float usedFloor[2] = {90.f, 90.f}, usedCeil[2] = {1e9f, 1e9f};
+    int lastLearnRestart = 0;
 };
-G g;
+Attempt at;
 
-// physics learned by watching you (kept while the game is open)
+// physics learned by watching you (saved, so it's right from the start next time)
 fgcore::Params g_prm;
 fgcore::Learner g_learn;
 int g_learnTicks = 0;
+bool g_prmLoaded = false;
+bool g_prmDirty = false;
+
+std::filesystem::path physicsFile() { return paths::save() / "frame gaps physics.bin"; }
+constexpr uint32_t kPhysMagic = 0x46475031u;  // "FGP1"
+
+void loadPhysics() {
+    if (g_prmLoaded) return;
+    g_prmLoaded = true;
+    std::ifstream f(physicsFile(), std::ios::binary);
+    if (!f) return;
+    uint32_t magic = 0, size = 0;
+    f.read(reinterpret_cast<char*>(&magic), sizeof(magic));
+    f.read(reinterpret_cast<char*>(&size), sizeof(size));
+    if (!f || magic != kPhysMagic || size != sizeof(fgcore::Params)) return;
+    fgcore::Params p;
+    f.read(reinterpret_cast<char*>(&p), sizeof(p));
+    if (f) g_prm = p;
+}
+
+void savePhysics() {
+    if (!g_prmDirty) return;
+    std::error_code ec;
+    std::filesystem::create_directories(paths::save(), ec);
+    std::ofstream f(physicsFile(), std::ios::binary | std::ios::trunc);
+    if (!f) return;
+    uint32_t magic = kPhysMagic, size = sizeof(fgcore::Params);
+    f.write(reinterpret_cast<char const*>(&magic), sizeof(magic));
+    f.write(reinterpret_cast<char const*>(&size), sizeof(size));
+    f.write(reinterpret_cast<char const*>(&g_prm), sizeof(g_prm));
+    g_prmDirty = false;
+}
+
+void event(float x, float y, std::string what) {
+    if (lv.events.size() >= 400) lv.events.erase(lv.events.begin(), lv.events.begin() + 100);
+    lv.events.push_back({lv.logTick, x, y, std::move(what)});
+}
 
 int modeOf(PlayerObject* p) {
     if (p->m_isShip) return fgcore::Ship;
@@ -498,85 +597,135 @@ Real readPlayer(PlayerObject* p) {
     r.up = p->m_isUpsideDown;
     r.ground = p->m_isOnGround;
     r.dead = p->m_isDead;
-    r.ok = r.hw > 0.5f && r.hh > 0.5f && std::isfinite(r.x) && std::isfinite(r.y);
+    r.ok = r.hw > 0.5f && r.hh > 0.5f && std::isfinite(r.x) && std::isfinite(r.y) && std::isfinite(r.vy);
     return r;
 }
 
 void buildIndex(PlayLayer* pl) {
-    g.index.clear();
-    g.big.clear();
-    g.maxHalf = 60.f;
-    g.indexFor = pl;
-    g.indexCount = 0;
+    lv.index.clear();
+    lv.big.clear();
+    lv.maxHalf = 60.f;
+    lv.indexCount = 0;
     if (!pl->m_objects) return;
     ccArray* all = pl->m_objects->data;
     unsigned n = all ? all->num : 0u;
-    g.indexCount = n;
-    g.index.reserve(n / 3 + 16);
+    lv.indexCount = n;
+    lv.index.reserve(n / 3 + 16);
     for (unsigned i = 0; i < n; i++) {
         auto* o = static_cast<GameObject*>(all->arr[i]);
         if (!o || !relevant(o)) continue;
         CCSize cs = o->getContentSize();
         float half = std::max(cs.width * std::fabs(o->getScaleX()), cs.height * std::fabs(o->getScaleY())) * 0.5f;
         Obj ob{o, o->getPositionX(), static_cast<int>(i)};
-        if (half > 400.f) g.big.push_back(ob);
+        if (half > 400.f) lv.big.push_back(ob);
         else {
-            g.maxHalf = std::max(g.maxHalf, half + 10.f);
-            g.index.push_back(ob);
+            lv.maxHalf = std::max(lv.maxHalf, half + 10.f);
+            lv.index.push_back(ob);
         }
     }
-    std::sort(g.index.begin(), g.index.end(), [](Obj const& a, Obj const& b) { return a.x < b.x; });
+    std::sort(lv.index.begin(), lv.index.end(), [](Obj const& a, Obj const& b) { return a.x < b.x; });
 }
 
 void gatherShapes(PlayLayer* pl, float x0, float x1, std::vector<Shape>& out) {
     Shape s;
     auto take = [&](Obj const& ob) {
-        if (toShape(pl, ob.o, ob.id, g.players, s) && s.x1 >= x0 && s.x0 <= x1) out.push_back(s);
+        if (toShape(pl, ob.o, ob.id, at.players, s) && s.x1 >= x0 && s.x0 <= x1) out.push_back(s);
     };
-    auto it = std::lower_bound(g.index.begin(), g.index.end(), x0 - g.maxHalf, [](Obj const& a, float v) { return a.x < v; });
-    for (; it != g.index.end() && it->x <= x1 + g.maxHalf; ++it) take(*it);
-    for (auto const& ob : g.big) take(ob);
+    auto it = std::lower_bound(lv.index.begin(), lv.index.end(), x0 - lv.maxHalf, [](Obj const& a, float v) { return a.x < v; });
+    for (; it != lv.index.end() && it->x <= x1 + lv.maxHalf; ++it) take(*it);
+    for (auto const& ob : lv.big) take(ob);
 }
 
-// where a ground layer's line is, in level units (nullopt-ish: false if hidden)
-bool groundLine(PlayLayer* pl, CCNode* layer, float& y) {
-    if (!layer || !layer->isVisible() || !layer->getParent() || !pl->m_objectLayer) return false;
-    CCPoint w = layer->getParent()->convertToWorldSpace(layer->getPosition());
-    y = pl->m_objectLayer->convertToNodeSpace(w).y;
-    return std::isfinite(y);
-}
-
-// learn how the ground layers line up with the real floor / ceiling
-void calibrateGround(PlayLayer* pl, Real const& r) {
-    if (!r.ground) return;
-    float raw = 0.f;
-    int old = g.groundOff;
-    if (!r.up && groundLine(pl, pl->m_groundLayer, raw)) {
-        float bottom = r.y - r.hh;
-        if (std::fabs(bottom - raw) < 3.f) g.groundOff = 0;
-        else if (std::fabs(bottom - (raw + 90.f)) < 3.f) g.groundOff = 90;
-    } else if (r.up && groundLine(pl, pl->m_groundLayer2, raw)) {
-        float top = r.y + r.hh;
-        if (std::fabs(top - raw) < 3.f) g.groundOff = 0;
-        else if (std::fabs(top - (raw - 90.f)) < 3.f) g.groundOff = 90;
+// is there a block / slope / spike touching this box?
+bool somethingIn(PlayLayer* pl, float x0, float y0, float x1, float y1) {
+    std::vector<Shape> found;
+    gatherShapes(pl, x0, x1, found);
+    for (auto const& s : found) {
+        if (s.kind != Kind::Solid && s.kind != Kind::Slope && s.kind != Kind::Hazard) continue;
+        if (s.x1 >= x0 && s.x0 <= x1 && s.y1 >= y0 && s.y0 <= y1) return true;
     }
-    if (old != g.groundOff && old != -1) g.needAnchor = true;
+    return false;
+}
+
+// what part of the level is on screen (level units)
+bool viewRect(PlayLayer* pl, float& x0, float& y0, float& x1, float& y1) {
+    if (!pl->m_objectLayer) return false;
+    CCSize win = CCDirector::sharedDirector()->getWinSize();
+    CCAffineTransform t = pl->m_objectLayer->nodeToWorldTransform();
+    float det = t.a * t.d - t.b * t.c;
+    if (std::fabs(det) < 1e-6f || win.width < 1.f) return false;
+    x0 = y0 = 1e30f;
+    x1 = y1 = -1e30f;
+    for (int i = 0; i < 4; i++) {
+        float wx = (i & 1) ? win.width : 0.f, wy = (i & 2) ? win.height : 0.f;
+        float lx = (t.d * (wx - t.tx) - t.c * (wy - t.ty)) / det;
+        float ly = (-t.b * (wx - t.tx) + t.a * (wy - t.ty)) / det;
+        x0 = std::min(x0, lx);
+        x1 = std::max(x1, lx);
+        y0 = std::min(y0, ly);
+        y1 = std::max(y1, ly);
+    }
+    return true;
+}
+
+// the part of the level between two game mode changes you've been through
+void sectionOf(float x, float& s0, float& s1) {
+    s0 = -1e30f;
+    s1 = 1e30f;
+    for (float m : lv.modeChanges) {
+        if (m <= x + 2.f && m > s0) s0 = m;
+        if (m > x + 2.f && m < s1) s1 = m;
+    }
+}
+
+bool learnedBound(float x, bool ceil, float& y) {
+    float s0, s1;
+    sectionOf(x, s0, s1);
+    std::vector<float> v;
+    for (auto const& b : lv.bounds)
+        if (b.ceil == ceil && b.x >= s0 - 2.f && b.x < s1) v.push_back(b.y);
+    if (v.empty()) return false;
+    std::nth_element(v.begin(), v.begin() + static_cast<long>(v.size() / 2), v.end());
+    y = v[v.size() / 2];
+    return true;
 }
 
 void boundsFor(PlayLayer* pl, Real const& r, int16_t& floorY, int16_t& ceilY) {
-    floorY = 90;
-    ceilY = 30000;
-    bool walker = r.mode == fgcore::Cube || r.mode == fgcore::Robot;
-    float a = 0.f, b = 0.f;
-    bool ha = groundLine(pl, pl->m_groundLayer, a);
-    bool hb = groundLine(pl, pl->m_groundLayer2, b);
-    int off = g.groundOff;
-    if (off < 0) off = (ha && hb && b - a > 390.f) ? 90 : 0;  // a guess until it can check
-    if (ha) a += static_cast<float>(off);
-    if (hb) b -= static_cast<float>(off);
-    if (walker && r.y - r.hh >= 88.f) ha = false;  // cube / robot parts: the normal floor
-    if (ha && a <= r.y - r.hh + 2.f && a > -2000.f) floorY = static_cast<int16_t>(std::lround(a));
-    if (hb && b >= r.y + r.hh - 2.f && b < 20000.f && (!ha || b > a + 40.f)) ceilY = static_cast<int16_t>(std::lround(b));
+    float fl = 90.f, ce = 30000.f, y = 0.f;
+    if (learnedBound(r.x, false, y) && y <= r.y - r.hh + 2.f) fl = y;
+    if (flyingMode(r.mode)) {
+        float vx0, vy0, vx1, vy1;
+        if (learnedBound(r.x, true, y) && y >= r.y + r.hh - 2.f) ce = y;
+        else if (viewRect(pl, vx0, vy0, vx1, vy1) && vy1 >= r.y + r.hh + 4.f) ce = vy1;  // not touched yet: the top of the screen
+    }
+    floorY = static_cast<int16_t>(std::clamp(std::lround(fl), -20000L, 20000L));
+    ceilY = static_cast<int16_t>(std::clamp(std::lround(ce), -20000L, 30000L));
+}
+
+// You touched the floor or ceiling of a flying part (not a block): remember where it is.
+void learnBounds(PlayLayer* pl, int i, Real const& a, Real const& b) {
+    if (!flyingMode(b.mode) || !a.ok) return;
+    bool still = std::fabs(b.y - a.y) < 0.02f && std::fabs(b.vy) < 0.02f;
+    at.stuck[i] = (still && !b.ground) ? at.stuck[i] + 1 : 0;
+    bool low = false, high = false;
+    if (b.ground) (b.up ? high : low) = true;              // resting on the gravity side
+    if (at.stuck[i] >= 3) (b.up ? low : high) = true;     // pressed against the other side
+    if (!low && !high) return;
+    if (at.realTicks - at.lastBoundCheck < 12) return;
+    at.lastBoundCheck = at.realTicks;
+    float surf = high ? b.y + b.hh : b.y - b.hh;
+    float y0 = high ? surf - 1.f : surf - 4.f, y1 = high ? surf + 4.f : surf + 1.f;
+    if (somethingIn(pl, b.x - b.hw, y0, b.x + b.hw, y1)) return;  // a block, not the level's edge
+    float old = 0.f;
+    bool had = learnedBound(b.x, high, old);
+    if (had && std::fabs(old - surf) < 1.f) return;
+    lv.bounds.push_back({b.x, surf, high});
+    if (lv.bounds.size() > 400) lv.bounds.erase(lv.bounds.begin());
+    float used = high ? at.usedCeil[i] : at.usedFloor[i];
+    if (std::fabs(used - surf) > 2.f) {
+        at.needAnchor = true;
+        event(b.x, b.y, high ? "learned ceiling" : "learned floor");
+    }
 }
 
 fgcore::P toP(PlayLayer* pl, Real const& r) {
@@ -589,46 +738,48 @@ fgcore::P toP(PlayLayer* pl, Real const& r) {
     return p;
 }
 
-float lookUnits(PlayLayer* pl) {
-    CCSize win = CCDirector::sharedDirector()->getWinSize();
-    float sc = 1.f;
-    if (pl->m_objectLayer) {
-        CCAffineTransform t = pl->m_objectLayer->nodeToWorldTransform();
-        sc = std::sqrt(t.a * t.a + t.b * t.b);
-    }
-    if (!(sc > 0.05f)) sc = 1.f;
-    return win.width / sc * 1.3f + 150.f;
+// how far ahead of x to think: to the right edge of the screen, plus room to check you can survive past it
+float lookUnits(PlayLayer* pl, float x) {
+    float vx0, vy0, vx1, vy1;
+    if (!viewRect(pl, vx0, vy0, vx1, vy1)) return 700.f;
+    return std::clamp(vx1 - x, 100.f, 1500.f) + 220.f;
 }
 
-// keep the old band (the part already passed) when the guess starts over
-void keepHistory(int upToTick) {
-    if (g.snap.gen != g.gen) return;
-    for (size_t i = 0; i < g.snap.ticks.size(); i++) {
-        int t = g.snap.first + static_cast<int>(i);
+void snapToHist(Snap const& s, int upToTick) {
+    for (size_t i = 0; i < s.ticks.size(); i++) {
+        int t = s.first + static_cast<int>(i);
         if (t >= upToTick) break;
-        FTick const& f = g.snap.ticks[i];
+        FTick const& f = s.ticks[i];
         HistTick h;
         h.x = f.x;
         h.hw = f.hw;
-        uint32_t at = f.first;
+        uint32_t k = f.first;
         for (int p = 0; p < 2; p++)
-            for (int k = 0; k < f.n[p] && at < g.snap.spans.size(); k++) h.s[p].push_back(g.snap.spans[at++]);
-        if (!h.s[0].empty() || !h.s[1].empty()) g.hist.push_back(std::move(h));
+            for (int n = 0; n < f.n[p] && k < s.spans.size(); n++) h.s[p].push_back(s.spans[k++]);
+        if (!h.s[0].empty() || !h.s[1].empty()) at.hist.push_back(std::move(h));
     }
-    if (g.hist.size() > 6000) g.hist.erase(g.hist.begin(), g.hist.begin() + static_cast<long>(g.hist.size() - 6000));
+    if (at.hist.size() > 6000) at.hist.erase(at.hist.begin(), at.hist.begin() + static_cast<long>(at.hist.size() - 6000));
 }
 
-void anchor(PlayLayer* pl, Real const* r, int players) {
-    if (g.anchored) keepHistory(g.tick);
+void anchor(PlayLayer* pl, Real const* r, int players, char const* why, bool seed) {
+    int seedTick = (seed && at.anchored && at.snap.gen == at.gen) ? at.tick : -1;
+    if (at.anchored && at.snap.gen == at.gen) {
+        snapToHist(at.snap, at.tick);  // keep the part already passed
+        at.prevSnap = at.snap;         // and show the old guess ahead until the new one catches up
+    }
     fgcore::State st;
-    for (int i = 0; i < players; i++) st.p[i] = toP(pl, r[i]);
-    st.held = g.tickHold[0] ? 1 : 0;
+    for (int i = 0; i < players; i++) {
+        st.p[i] = toP(pl, r[i]);
+        at.usedFloor[i] = st.p[i].floor;
+        at.usedCeil[i] = st.p[i].ceil;
+    }
+    st.held = at.tickHold[0] ? 1 : 0;
     StartInfo si;
     si.state = st;
+    si.seedTick = seedTick;
     si.players = players;
     si.x = r[0].x;
-    // speed: what the player really moved last tick, else the speed table
-    float dx = g.dx;
+    float dx = at.dx;
     if (!(dx > 0.3f && dx < 6.f)) {
         float ps = pl->m_player1 ? pl->m_player1->m_playerSpeed : 0.9f;
         static float const sp[5] = {0.7f, 0.9f, 1.1f, 1.3f, 1.6f};
@@ -639,8 +790,8 @@ void anchor(PlayLayer* pl, Real const* r, int players) {
     }
     si.dx = dx;
     si.prm = g_prm;
-    si.set.cap = 2048;
-    si.set.keepTicks = 360;
+    si.set.cap = 1536;
+    si.set.keepTicks = 640;  // more than it looks ahead, so the tick you're at is still there for a restart
     float lowest = r[0].y, highest = r[0].y;
     for (int i = 1; i < players; i++) {
         lowest = std::min(lowest, r[i].y);
@@ -648,43 +799,31 @@ void anchor(PlayLayer* pl, Real const* r, int players) {
     }
     si.set.killBelow = std::min(lowest, 90.f) - 400.f;
     si.set.killAbove = highest + 900.f;
-    // the level from a bit behind to well ahead goes along with the start
     std::vector<Shape> shapes;
-    float to = r[0].x + lookUnits(pl) + 300.f;
+    float to = r[0].x + lookUnits(pl, r[0].x) + 300.f;
     gatherShapes(pl, r[0].x - 80.f, to, shapes);
     int target = static_cast<int>((to - 300.f - r[0].x) / dx) + 30;
-    g.gen = thinker().restart(si, shapes, to, target);
-    g.anchored = true;
-    g.tick = 0;
-    g.anchorTick = g.realTicks;
-    g.gathered = to;
-    g.needAnchor = false;
-    g.restarts++;
-}
-
-void resetAll() {
-    thinker().stop();
-    PlayLayer* keep = g.pl;
-    auto index = std::move(g.index);
-    auto big = std::move(g.big);
-    float maxHalf = g.maxHalf;
-    PlayLayer* indexFor = g.indexFor;
-    unsigned indexCount = g.indexCount;
-    int groundOff = g.groundOff;
-    CCDrawNode* sq = g.squares;
-    g = G{};
-    g.pl = keep;
-    g.index = std::move(index);
-    g.big = std::move(big);
-    g.maxHalf = maxHalf;
-    g.indexFor = indexFor;
-    g.indexCount = indexCount;
-    g.groundOff = groundOff;
-    g.squares = sq;
+    at.gen = thinker().restart(si, shapes, to, target);
+    at.anchored = true;
+    at.tick = 0;
+    at.anchorTick = at.realTicks;
+    at.gathered = to;
+    at.needAnchor = false;
+    at.outside = 0;
+    lv.everAnchored = true;
+    event(r[0].x, r[0].y, why);
 }
 
 bool usable(PlayLayer* pl) {
     return pl && cfg().frameGaps && !pl->m_isPlatformer && pl->m_objectLayer && !predictor::active();
+}
+
+void newLevel(PlayLayer* pl) {
+    thinker().stop();
+    savePhysics();
+    lv = Level{};
+    at = Attempt{};
+    lv.pl = pl;
 }
 
 // ---- drawing helpers ------------------------------------------------------
@@ -741,19 +880,27 @@ struct TickView {
     int n[2];
 };
 
+void addSnapTicks(std::vector<TickView>& ticks, Snap const& s, float fromX) {
+    for (auto const& f : s.ticks) {
+        if (f.x <= fromX) continue;
+        if (f.first + f.n[0] + f.n[1] > s.spans.size()) continue;
+        ticks.push_back({f.x, f.hw, {s.spans.data() + f.first, s.spans.data() + f.first + f.n[0]}, {f.n[0], f.n[1]}});
+    }
+}
+
 void drawSquares() {
-    auto pl = g.pl;
+    auto pl = lv.pl;
     if (!pl || !pl->m_objectLayer) return;
     bool show = wantLook() && cfg().fgSquares;
-    if (!g.squares && show) {
-        g.squares = CCDrawNode::create();
-        if (!g.squares) return;
-        g.squares->setBlendFunc(ccBlendFunc{GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA});
-        pl->m_objectLayer->addChild(g.squares, 9999);
+    if (!lv.squares && show) {
+        lv.squares = CCDrawNode::create();
+        if (!lv.squares) return;
+        lv.squares->setBlendFunc(ccBlendFunc{GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA});
+        pl->m_objectLayer->addChild(lv.squares, 9999);
     }
-    if (!g.squares) return;
-    g.squares->clear();
-    g.squares->setVisible(show);
+    if (!lv.squares) return;
+    lv.squares->clear();
+    lv.squares->setVisible(show);
     if (!show) return;
     ccColor4F fill{88 / 255.f, 154 / 255.f, 219 / 255.f, 0.9f};
     ccColor4F line{171 / 255.f, 90 / 255.f, 104 / 255.f, 1.f};
@@ -763,58 +910,59 @@ void drawSquares() {
         Real r = readPlayer(p);
         if (!r.ok) continue;
         CCPoint v[4] = {ccp(r.x - r.hw, r.y - r.hh), ccp(r.x + r.hw, r.y - r.hh), ccp(r.x + r.hw, r.y + r.hh), ccp(r.x - r.hw, r.y + r.hh)};
-        g.squares->drawPolygon(v, 4, fill, 0.6f, line);
+        lv.squares->drawPolygon(v, 4, fill, 0.6f, line);
     }
+}
+
+char const* modeName(int m) {
+    static char const* const n[] = {"cube", "ship", "ball", "ufo", "wave", "robot", "spider", "swing"};
+    return m >= 0 && m < 8 ? n[m] : "?";
 }
 
 }  // namespace
 
 // ---------------------------------------------------------------------------
-void onLevelEnter() {
-    thinker().stop();
-    g = G{};
-}
+void onLevelEnter() { newLevel(nullptr); }
 
 void onReset(PlayLayer* pl) {
-    resetAll();
-    g.pl = pl;
+    if (lv.pl != pl) newLevel(pl);
+    thinker().stop();
+    at = Attempt{};
+    // objects can be added while playing: make the list again between attempts if it changed
+    if (pl && pl->m_objects && pl->m_objects->count() != lv.indexCount) lv.index.clear();
 }
 
 void onDeath(PlayLayer* pl, PlayerObject*) {
-    if (pl != g.pl) return;
-    g.dead = true;
-    for (auto& t : g.trail)
+    if (pl != lv.pl) return;
+    at.dead = true;
+    for (auto& t : at.trail)
         if (!t.empty()) t.back().brk = true;
+    if (at.anchored) event(at.prev[0].x, at.prev[0].y, "died");
 }
 
 void onQuit() {
-    thinker().stop();
-    g = G{};
+    newLevel(nullptr);
 }
 
 void onButton(PlayLayer* pl, bool down, int button, bool isPlayer1) {
     if (button != 1) return;
     (void)pl;
-    g.hold[isPlayer1 ? 0 : 1] = down;
+    lv.hold[isPlayer1 ? 0 : 1] = down;
 }
 
 void afterTick(PlayLayer* pl) {
     if (!usable(pl)) {
-        if (g.anchored) resetAll();
+        if (at.anchored) {
+            thinker().stop();
+            at = Attempt{};
+        }
         return;
     }
-    if (g.pl != pl) {
-        thinker().stop();
-        g = G{};
-        g.pl = pl;
-    }
+    if (lv.pl != pl) newLevel(pl);
     if (pl->m_isPaused) return;
+    loadPhysics();
     thinker().ensure();
-    // the level's object list (made again if objects were added, at most every second)
-    if (g.indexFor != pl || (pl->m_objects && pl->m_objects->count() != g.indexCount && g.realTicks - g.indexAt >= 240)) {
-        buildIndex(pl);
-        g.indexAt = g.realTicks;
-    }
+    if (lv.index.empty() && pl->m_objects && pl->m_objects->count() > 0) buildIndex(pl);
 
     bool dual = pl->m_gameState.m_isDualMode && pl->m_player2;
     bool twoP = pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode;
@@ -822,23 +970,31 @@ void afterTick(PlayLayer* pl) {
     now[0] = readPlayer(pl->m_player1);
     if (dual) now[1] = readPlayer(pl->m_player2);
     if (!now[0].ok || now[0].dead || (dual && (!now[1].ok || now[1].dead))) return;
-    if (g.dead) return;  // waiting for the respawn
-    g.realTicks++;
+    if (at.dead) return;  // waiting for the respawn
+    at.realTicks++;
+    lv.logTick++;
 
     // what you're pressing this tick (dual: both icons follow player 1, unless it's a 2-player level)
-    bool h0 = g.hold[0];
-    bool h1 = twoP ? g.hold[1] : g.hold[0];
-    bool press0 = h0 && !g.tickHold[0];
-    bool press1 = h1 && !g.tickHold[1];
-    g.tickHold[0] = h0;
-    g.tickHold[1] = h1;
+    bool h0 = lv.hold[0];
+    bool h1 = twoP ? lv.hold[1] : lv.hold[0];
+    bool press0 = h0 && !at.tickHold[0];
+    bool press1 = h1 && !at.tickHold[1];
+    at.tickHold[0] = h0;
+    at.tickHold[1] = h1;
 
-    // 1. learn the real physics
+    // 1. learn the real physics (and the edges of flying parts)
     int count = dual ? 2 : 1;
+    float predY = now[0].y, predVy = now[0].vy;
     for (int i = 0; i < count; i++) {
-        Real const& a = g.prev[i];
+        Real const& a = at.prev[i];
         Real const& b = now[i];
         if (!a.ok) continue;
+        if (a.mode != b.mode && i == 0) {
+            bool known = false;
+            for (float m : lv.modeChanges)
+                if (std::fabs(m - b.x) < 8.f) known = true;
+            if (!known) lv.modeChanges.push_back(b.x);
+        }
         fgcore::Learner::Obs o{};
         o.y0 = a.y; o.vy0 = a.vy; o.y1 = b.y; o.vy1 = b.vy; o.x0 = a.x; o.x1 = b.x;
         o.mode = b.mode;
@@ -849,137 +1005,176 @@ void afterTick(PlayLayer* pl) {
         o.sameMode = a.mode == b.mode && a.mini == b.mini;
         g_learn.observe(o, g_prm);
         g_learn.observeSize(b.mode, b.mini, b.hw, b.hh);
-        calibrateGround(pl, b);
+        learnBounds(pl, i, a, b);
         if (i == 0) {
             float d = b.x - a.x;
-            if (d > 0.3f && d < 6.f && o.sameMode) g.dx = d;
+            if (d > 0.3f && d < 6.f && o.sameMode) at.dx = d;
+            // what the physics copy says should have happened this tick (for the report)
+            if (o.sameMode) {
+                fgcore::P p;
+                p.y = a.y;
+                p.vy = a.vy;
+                p.mode = static_cast<uint8_t>(a.mode);
+                p.flags = static_cast<uint8_t>((a.up ? fgcore::F_UPSIDE : 0) | (a.mini ? fgcore::F_MINI : 0) | (a.ground ? fgcore::F_GROUND : 0));
+                std::vector<Shape const*> none;
+                fgcore::Settings set;
+                fgcore::Sim::Ctx c{a.x, b.x, &none, &g_prm, &set};
+                fgcore::Sim::step(p, o.hold, o.press, c);
+                predY = p.y;
+                predVy = p.vy;
+            }
         }
     }
     if (++g_learnTicks >= 120) {
         g_learnTicks = 0;
-        if (g_learn.apply(g_prm)) g.needAnchor = true;
+        if (g_learn.apply(g_prm)) {
+            g_prmDirty = true;
+            if (at.realTicks - at.lastLearnRestart >= 600) at.needAnchor = true;  // not too often
+        }
     }
 
     // 2. your path
     for (int i = 0; i < count; i++) {
-        auto& t = g.trail[i];
-        bool brk = !g.prev[i].ok || std::fabs(now[i].x - g.prev[i].x) > 40.f || std::fabs(now[i].y - g.prev[i].y) > 40.f;
+        auto& t = at.trail[i];
+        bool brk = !at.prev[i].ok || std::fabs(now[i].x - at.prev[i].x) > 40.f || std::fabs(now[i].y - at.prev[i].y) > 40.f;
         if (brk && !t.empty()) t.back().brk = true;
         t.push_back({now[i].x, now[i].y, now[i].hw, now[i].hh, false});
         if (t.size() > 30000) t.erase(t.begin(), t.begin() + 10000);
     }
 
-    // 3. keep the guess honest: start over when it can't explain what really happened
+    // 3. keep the guess honest: start over when it really can't explain what happened
     int players = (dual && !twoP) ? 2 : 1;
-    bool restart = !g.anchored || players != g.players || dual != g.dual;
-    for (int i = 0; i < count && !restart; i++)
-        if (g.prev[i].ok && (g.prev[i].mode != now[i].mode || g.prev[i].mini != now[i].mini)) restart = true;
+    char const* why = nullptr;
+    if (!at.anchored) why = "start";
+    else if (players != at.players || dual != at.dual) why = "dual changed";
+    for (int i = 0; i < count && !why; i++)
+        if (at.prev[i].ok && (at.prev[i].mode != now[i].mode || at.prev[i].mini != now[i].mini)) why = "portal";
+    int inside = -1;
     bool diverged = false;
-    if (!restart && g.anchored) {
-        g.tick++;
-        int since = g.realTicks - g.anchorTick;
-        thinker().read(g.snap);
-        if (g.snap.gen == g.gen) {
-            int idx = g.tick - g.snap.first;
-            if (idx >= 0 && idx < static_cast<int>(g.snap.ticks.size())) {
-                FTick const& f = g.snap.ticks[static_cast<size_t>(idx)];
-                bool inside = std::fabs(f.x - now[0].x) < 3.f;
-                uint32_t at = f.first;
-                for (int p = 0; p < players && inside; p++) {
+    if (!why) {
+        at.tick++;
+        int since = at.realTicks - at.anchorTick;
+        thinker().read(at.snap);
+        if (at.snap.gen == at.gen) {
+            int idx = at.tick - at.snap.first;
+            if (idx >= 0 && idx < static_cast<int>(at.snap.ticks.size())) {
+                FTick const& f = at.snap.ticks[static_cast<size_t>(idx)];
+                bool in = std::fabs(f.x - now[0].x) < 4.f;
+                uint32_t k = f.first;
+                for (int p = 0; p < players && in; p++) {
                     bool hit = false;
-                    for (int k = 0; k < f.n[p] && at + static_cast<uint32_t>(k) < g.snap.spans.size(); k++) {
-                        auto const& sp = g.snap.spans[at + static_cast<uint32_t>(k)];
-                        if (now[p].y - now[p].hh >= sp.lo - 3.f && now[p].y + now[p].hh <= sp.hi + 3.f) hit = true;
+                    for (int n = 0; n < f.n[p] && k + static_cast<uint32_t>(n) < at.snap.spans.size(); n++) {
+                        auto const& sp = at.snap.spans[k + static_cast<uint32_t>(n)];
+                        if (now[p].y - now[p].hh >= sp.lo - 4.f && now[p].y + now[p].hh <= sp.hi + 4.f) hit = true;
                     }
-                    at += f.n[p];
-                    if (!hit) inside = false;
+                    k += f.n[p];
+                    if (!hit) in = false;
                 }
-                if (!inside && since >= g.minGap) restart = diverged = true;
-            } else if (g.snap.ended && idx >= static_cast<int>(g.snap.ticks.size()) && since >= g.minGap) {
-                restart = diverged = true;  // it thought there was no way through, but you're still alive
+                inside = in ? 1 : 0;
+                at.outside = in ? 0 : at.outside + 1;
+                // a few ticks in a row outside the band: the guess was wrong, start again from you
+                if (at.outside >= 6 && since >= at.minGap) {
+                    why = "you left the band";
+                    diverged = true;
+                }
+            } else if (at.snap.ended && idx >= static_cast<int>(at.snap.ticks.size()) && since >= at.minGap) {
+                why = "it saw no way through, but you got through";
+                diverged = true;
             }
         }
-        if (g.needAnchor && since >= 120) restart = true;
+        if (!why && at.needAnchor && since >= 15) {
+            why = "learned something";
+            at.lastLearnRestart = at.realTicks;
+        }
     }
-    if (restart) {
+    if (why) {
+        bool seed = diverged || at.needAnchor;
+        int since = at.realTicks - at.anchorTick;
         // starting over all the time (noclip, or physics it doesn't know): wait longer between tries
-        int since = g.realTicks - g.anchorTick;
-        if (diverged) g.minGap = since < 60 ? std::min(240, g.minGap * 2) : 15;
-        g.players = players;
-        g.dual = dual;
-        g.twoP = twoP;
-        anchor(pl, now, players);
+        if (diverged) at.minGap = since < 60 ? std::min(240, at.minGap * 2) : 15;
+        at.players = players;
+        at.dual = dual;
+        at.twoP = twoP;
+        anchor(pl, now, players, why, seed);
     }
 
-    // 4. hand the thinker the level ahead
-    float ahead = now[0].x + lookUnits(pl);
+    // 4. the report log
+    {
+        TickLog L{};
+        L.tick = lv.logTick;
+        L.x = now[0].x; L.y = now[0].y; L.vy = now[0].vy; L.hw = now[0].hw; L.hh = now[0].hh;
+        L.predY = predY; L.predVy = predVy;
+        L.mode = static_cast<uint8_t>(now[0].mode);
+        L.flags = static_cast<uint8_t>((now[0].mini ? 1 : 0) | (now[0].up ? 2 : 0) | (h0 ? 4 : 0) | (now[0].ground ? 8 : 0));
+        L.inside = static_cast<int8_t>(inside);
+        if (lv.log.size() < 6000) lv.log.push_back(L);
+        else lv.log[lv.logAt] = L;
+        lv.logAt = (lv.logAt + 1) % 6000;
+    }
+
+    // 5. hand the thinker the level ahead
+    float ahead = now[0].x + lookUnits(pl, now[0].x);
     std::vector<Shape> fresh;
-    if (g.gathered < ahead) {
-        float from = g.gathered;
+    if (at.gathered < ahead) {
+        float from = at.gathered;
         float to = ahead + 300.f;
         gatherShapes(pl, from, to, fresh);
-        g.gathered = to;
+        at.gathered = to;
     }
-    float dx = g.dx > 0.3f ? g.dx : 1.3f;
-    int target = g.tick + static_cast<int>((ahead - now[0].x) / dx) + 30;
-    thinker().feed(fresh, g.gathered, target);
+    float dx = at.dx > 0.3f ? at.dx : 1.3f;
+    int target = at.tick + static_cast<int>((ahead - now[0].x) / dx) + 30;
+    thinker().feed(fresh, at.gathered, target);
 
-    g.prev[0] = now[0];
-    g.prev[1] = dual ? now[1] : Real{};
+    at.prev[0] = now[0];
+    at.prev[1] = dual ? now[1] : Real{};
 }
 
 void frame(float) {
     auto pl = GameManager::sharedState()->m_playLayer;
     if (!usable(pl)) {
-        if (g.squares && pl == g.pl && g.squares->getParent()) {
-            g.squares->clear();
-            g.squares->setVisible(false);
+        if (lv.squares && pl == lv.pl && lv.squares->getParent()) {
+            lv.squares->clear();
+            lv.squares->setVisible(false);
         }
         return;
     }
-    if (pl != g.pl) return;
-    thinker().read(g.snap);
+    if (pl != lv.pl) return;
+    thinker().read(at.snap);
     drawSquares();
 }
 
 bool wantLook() {
     auto pl = GameManager::sharedState()->m_playLayer;
-    return usable(pl) && pl == g.pl;
+    return usable(pl) && pl == lv.pl && lv.everAnchored;
 }
 
 bool maskShapes(std::vector<float>& band, std::vector<float>& path, float& unitPerPoint) {
     band.clear();
     path.clear();
-    auto pl = g.pl;
+    auto pl = lv.pl;
     if (!wantLook() || !pl->m_objectLayer) return false;
     CCSize win = CCDirector::sharedDirector()->getWinSize();
     if (win.width < 1.f || win.height < 1.f) return false;
     Xf xf{pl->m_objectLayer->nodeToWorldTransform(), 2.f / win.width, 2.f / win.height};
     unitPerPoint = std::sqrt(xf.t.a * xf.t.a + xf.t.b * xf.t.b);
-    // what part of the level is on screen
-    float det = xf.t.a * xf.t.d - xf.t.b * xf.t.c;
-    if (std::fabs(det) < 1e-6f) return false;
-    float vx0 = 1e30f, vx1 = -1e30f;
-    for (int i = 0; i < 4; i++) {
-        float wx = (i & 1) ? win.width : 0.f, wy = (i & 2) ? win.height : 0.f;
-        float lx = (xf.t.d * (wx - xf.t.tx) - xf.t.c * (wy - xf.t.ty)) / det;
-        vx0 = std::min(vx0, lx);
-        vx1 = std::max(vx1, lx);
-    }
+    float vx0, vy0, vx1, vy1;
+    if (!viewRect(pl, vx0, vy0, vx1, vy1)) return false;
     vx0 -= 60.f;
     vx1 += 60.f;
 
-    // the band: old parts first, then the current guess, as one strip of ticks
+    // the band: old parts, then the current guess, then (while the new guess is still catching up) the old guess ahead
     std::vector<TickView> ticks;
-    ticks.reserve(g.hist.size() + g.snap.ticks.size());
-    for (auto const& h : g.hist)
+    ticks.reserve(at.hist.size() + at.snap.ticks.size() + 64);
+    for (auto const& h : at.hist)
         ticks.push_back({h.x, h.hw, {h.s[0].data(), h.s[1].data()}, {static_cast<int>(h.s[0].size()), static_cast<int>(h.s[1].size())}});
-    if (g.snap.gen == g.gen) {
-        for (auto const& f : g.snap.ticks) {
-            if (f.first + f.n[0] + f.n[1] > g.snap.spans.size()) continue;
-            ticks.push_back({f.x, f.hw, {g.snap.spans.data() + f.first, g.snap.spans.data() + f.first + f.n[0]}, {f.n[0], f.n[1]}});
-        }
+    float lastX = ticks.empty() ? -1e30f : ticks.back().x;
+    if (at.snap.gen == at.gen) {
+        addSnapTicks(ticks, at.snap, -1e30f);
+        if (!ticks.empty()) lastX = ticks.back().x;
     }
+    if (lastX < vx1 && !at.prevSnap.ticks.empty()) addSnapTicks(ticks, at.prevSnap, lastX + 0.01f);
+    else if (lastX >= vx1) at.prevSnap = Snap{};  // caught up: the old guess isn't needed anymore
+
     for (size_t i = 0; i < ticks.size(); i++) {
         TickView const& a = ticks[i];
         if (a.x < vx0 || a.x > vx1) continue;
@@ -1002,9 +1197,10 @@ bool maskShapes(std::vector<float>& band, std::vector<float>& path, float& unitP
         }
         if (band.size() > 600000) break;
     }
-    // your path
+    // your path (you got through there, so it's part of the frame gap too: it goes in the band as well)
+    size_t pathStart = path.size();
     for (int p = 0; p < 2; p++) {
-        auto const& t = g.trail[p];
+        auto const& t = at.trail[p];
         for (size_t i = 0; i < t.size(); i++) {
             Tr const& a = t[i];
             if (a.x < vx0 || a.x > vx1) continue;
@@ -1016,13 +1212,14 @@ bool maskShapes(std::vector<float>& band, std::vector<float>& path, float& unitP
             }
         }
     }
+    band.insert(band.end(), path.begin() + static_cast<long>(pathStart), path.end());
     return true;
 }
 
-bool isOverlayNode(CCDrawNode* node) { return node && node == g.squares; }
+bool isOverlayNode(CCDrawNode* node) { return node && node == lv.squares; }
 
 void overlayNodes(std::vector<CCNode*>& out) {
-    if (g.squares && wantLook()) out.push_back(g.squares);
+    if (lv.squares && wantLook()) out.push_back(lv.squares);
 }
 
 bool platformerLevel() {
@@ -1036,11 +1233,92 @@ std::string status() {
     if (!pl) return "Open a level to see it";
     if (pl->m_isPlatformer) return "Platformer levels aren't supported (no fixed path)";
     if (predictor::active()) return "Paused while Pathfinder runs";
-    if (!g.anchored) return "Starting...";
-    char b[160];
-    int ahead = g.snap.gen == g.gen ? g.snap.first + static_cast<int>(g.snap.ticks.size()) - g.tick : 0;
-    std::snprintf(b, sizeof(b), "Looking %d ticks ahead%s", std::max(0, ahead), g.snap.gen == g.gen && g.snap.ended ? " (no way through ahead!)" : "");
+    if (!at.anchored) return "Starting...";
+    // how often you were inside the band lately
+    int in = 0, all = 0;
+    for (auto const& L : lv.log)
+        if (L.inside >= 0) {
+            all++;
+            in += L.inside;
+        }
+    char b[200];
+    int ahead = at.snap.gen == at.gen ? at.snap.first + static_cast<int>(at.snap.ticks.size()) - at.tick : 0;
+    if (all > 0)
+        std::snprintf(b, sizeof(b), "Looking %d ticks ahead. You stayed inside the band %d%% of the time.", std::max(0, ahead),
+                      static_cast<int>(100.0 * in / all + 0.5));
+    else
+        std::snprintf(b, sizeof(b), "Looking %d ticks ahead", std::max(0, ahead));
     return b;
 }
+
+bool saveReport(std::string& where) {
+    std::error_code ec;
+    std::filesystem::create_directories(paths::save(), ec);
+    auto path = paths::save() / "frame gaps report.txt";
+    std::ofstream f(path, std::ios::trunc);
+    if (!f) return false;
+    auto pl = GameManager::sharedState()->m_playLayer;
+    f << "sketch Frame Gaps report\n";
+    f << "level: " << (pl && pl->m_level ? std::string(pl->m_level->m_levelName) : std::string("(none)")) << "\n";
+    char b[400];
+    // learned physics
+    f << "\n[learned physics]\n";
+    std::snprintf(b, sizeof(b), "tp %.5f  waveSlope %.4f %.4f  speedScale %.4f\n", g_prm.tpLearned, g_prm.waveSlope[0], g_prm.waveSlope[1], g_prm.speedScale);
+    f << b;
+    for (int k = 0; k < 128; k++)
+        if (g_prm.accel[k] != 0.f) {
+            std::snprintf(b, sizeof(b), "accel %s mini=%d up=%d hold=%d falling=%d : %.6f\n", modeName(k & 7), (k >> 3) & 1, (k >> 4) & 1,
+                          (k >> 5) & 1, (k >> 6) & 1, g_prm.accel[k]);
+            f << b;
+        }
+    for (int k = 0; k < 32; k++) {
+        if (g_prm.capUp[k] != 0.f || g_prm.capDown[k] != 0.f || g_prm.jumpV[k] != 0.f) {
+            std::snprintf(b, sizeof(b), "%s mini=%d up=%d : capUp %.4f capDown %.4f jump %.4f\n", modeName(k & 7), (k >> 3) & 1, (k >> 4) & 1,
+                          g_prm.capUp[k], g_prm.capDown[k], g_prm.jumpV[k]);
+            f << b;
+        }
+    }
+    for (int m = 0; m < 8; m++)
+        for (int s = 0; s < 2; s++)
+            if (g_prm.half[m][s][0] > 0.f) {
+                std::snprintf(b, sizeof(b), "hitbox %s mini=%d : %.2f x %.2f\n", modeName(m), s, g_prm.half[m][s][0] * 2.f, g_prm.half[m][s][1] * 2.f);
+                f << b;
+            }
+    f << "\n[floors / ceilings you touched]\n";
+    for (auto const& bd : lv.bounds) {
+        std::snprintf(b, sizeof(b), "x %.1f  %s %.2f\n", bd.x, bd.ceil ? "ceiling" : "floor", bd.y);
+        f << b;
+    }
+    f << "\n[mode changes at x]\n";
+    for (float m : lv.modeChanges) {
+        std::snprintf(b, sizeof(b), "%.1f\n", m);
+        f << b;
+    }
+    f << "\n[restarts and events]\n";
+    for (auto const& e : lv.events) {
+        std::snprintf(b, sizeof(b), "tick %d  x %.1f  y %.1f  %s\n", e.tick, e.x, e.y, e.what.c_str());
+        f << b;
+    }
+    f << "\n[ticks: tick x y vy w h mode flags(1 mini,2 upside,4 hold,8 ground) inside predY predVy]\n";
+    size_t n = lv.log.size();
+    for (size_t i = 0; i < n; i++) {
+        TickLog const& L = lv.log[(n < 6000 ? i : (lv.logAt + i) % n)];
+        std::snprintf(b, sizeof(b), "%d %.3f %.4f %.5f %.2f %.2f %s %d %d %.4f %.5f\n", L.tick, L.x, L.y, L.vy, L.hw * 2.f, L.hh * 2.f, modeName(L.mode),
+                      L.flags, L.inside, L.predY, L.predVy);
+        f << b;
+    }
+    where = util::pathStr(path);
+    return true;
+}
+
+void forgetPhysics() {
+    g_prm = fgcore::Params{};
+    g_learn.clear();
+    g_prmDirty = true;
+    savePhysics();
+    if (at.anchored) at.needAnchor = true;
+}
+
+void saveLearned() { savePhysics(); }
 
 }  // namespace framegaps

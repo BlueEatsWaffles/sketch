@@ -479,7 +479,7 @@ void Learner::observe(Obs const& o, Params const& now) {
         }
         return;
     }
-    if (!o.ground1 && std::fabs(o.vy1) > 1.f) {
+    if (!o.ground1 && std::fabs(o.vy1) > 3.f) {  // fast enough that the tick's speed change barely matters
         float t = (o.y1 - o.y0) / o.vy1;
         if (t > 0.1f && t < 0.5f) m_tp.add(t);
     }
@@ -520,7 +520,7 @@ bool Learner::apply(Params& p) {
         if (!r.median(m) || !(m >= lo && m <= hi)) return;
         float old = dst;
         dst = m;
-        if (old == 0.f || std::fabs(m - old) > 0.03f * std::max(std::fabs(old), 0.05f)) big = true;
+        if (old == 0.f || std::fabs(m - old) > 0.06f * std::max(std::fabs(old), 0.05f)) big = true;
     };
     for (int i = 0; i < 128; i++) put(p.accel[i], m_accel[i], -3.f, 3.f);
     for (int i = 0; i < 32; i++) {
@@ -558,6 +558,19 @@ uint64_t mix(uint64_t h, uint64_t v) {
 void Sim::clear() { *this = Sim{}; }
 
 void Sim::start(World* w, Params const& prm, Settings const& s, State const& first, int players, float x, float dx) {
+    start(w, prm, s, std::vector<State>{first}, players, x, dx);
+}
+
+bool Sim::aliveAt(int tick, std::vector<State>& out) const {
+    if (tick < m_base || tick >= m_base + static_cast<int>(m_layers.size())) return false;
+    Layer const& L = m_layers[static_cast<size_t>(tick - m_base)];
+    if (L.st.empty()) return false;
+    for (size_t i = 0; i < L.st.size(); i++)
+        if (i >= L.alive.size() || L.alive[i]) out.push_back(L.st[i]);
+    return true;
+}
+
+void Sim::start(World* w, Params const& prm, Settings const& s, std::vector<State> const& firsts, int players, float x, float dx) {
     clear();
     m_world = w;
     m_prm = prm;
@@ -567,8 +580,18 @@ void Sim::start(World* w, Params const& prm, Settings const& s, State const& fir
     m_base = 0;
     Layer L;
     L.x = x;
-    L.st.push_back(first);
     m_layers.push_back(std::move(L));
+    // merge the starting states like any other tick
+    size_t tbl = 1;
+    while (tbl < static_cast<size_t>(m_set.cap) * 4) tbl <<= 1;
+    m_hk.assign(tbl, 0ull);
+    m_hv.assign(tbl, -1);
+    m_bucket.clear();
+    for (auto const& f : firsts) {
+        int32_t idx = -1;
+        insert(m_layers.back(), f, idx);
+        if (m_layers.back().st.size() >= static_cast<size_t>(m_set.cap)) break;
+    }
     m_bandFirst = 0;
     prepareShapes(x - 40.f, x + 120.f);
 }

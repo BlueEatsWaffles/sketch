@@ -148,7 +148,9 @@ game sound and your microphone. If a hack like noclip is on, the clip gets a red
   It works it out with its own copy of the game's physics (cube, ship, ball, UFO, wave, robot, spider, swing, with
   portals, pads and orbs), on its own thread so the game stays smooth, and it learns the exact numbers by watching you
   play. Moving objects (move triggers) and teleports / dash orbs aren't predicted: the band starts fresh after them.
-  Not for platformer levels. Turn it on in the Practice tab or set a key.
+  It learns the floor and ceiling of flying parts the first time you touch them, and keeps what it learned for
+  next time. Not for platformer levels. Turn it on in the Practice tab or set a key. If the band ever doesn't match
+  the game, **Save a Frame Gaps report** (Practice tab) and send the file: it shows exactly what to fix.
 
 **Light mode** (new, Extra tab): for slower PCs (like 4 GB of memory or a basic Intel graphics chip). sketch turns it on
 by itself the first time on a PC like that: Sketch Vision draws at 2/3 size and gets stretched (much less work), the
