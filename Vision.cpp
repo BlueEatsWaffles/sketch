@@ -2,6 +2,7 @@
 #include "Beat.hpp"
 #include "Clips.hpp"
 #include "Config.hpp"
+#include "FrameGaps.hpp"
 #include "Unlock.hpp"
 #include "Visuals.hpp"
 #include "Util.hpp"
@@ -71,6 +72,10 @@ enum SketchU {
     K_ERASE, K_ERASER, K_STAR, K_STAR2, K_POOF, K_POOFCOL, K_MODE, K_TIME, K_CLICK, K_BEAT, K_COUNT
 };
 
+enum FillU { F_COL };
+enum FgBlurU { FB_TEX, FB_DIR };
+enum FgU { G_TEX, G_STATS, G_OVER, G_MASK, G_HASOVER, G_SIG, G_W };
+
 struct Prog {
     GLuint id = 0;
     GLint u[K_COUNT] = {};
@@ -82,7 +87,8 @@ struct Surf {
     GLuint scene = 0, stat[2] = {0, 0}, fbo[2] = {0, 0};
     GLuint over = 0, ofbo = 0;  // the player(s) drawn alone (for the outline)
     GLuint lite = 0, lfbo = 0;  // Light mode: the sketch drawn smaller, then stretched (much less work)
-    int w = 0, h = 0, sw = 0, sh = 0, lw = 0, lh = 0;
+    GLuint mask[2] = {0, 0}, mfbo[2] = {0, 0};  // Frame Gaps: band / path shapes, and a spare for blurring them
+    int w = 0, h = 0, sw = 0, sh = 0, lw = 0, lh = 0, mw = 0, mh = 0;
 };
 
 struct State {
@@ -90,6 +96,8 @@ struct State {
     bool broken = false;
     std::string err;
     Prog stats, blur, sketch;
+    Prog fill, fgBlur, fg;  // Frame Gaps
+    bool fgOk = false;
     Surf screen, capture;
     bool drawingOverlay = false;  // true while we draw hit borders on top ourselves
 };
@@ -182,6 +190,14 @@ void setup() {
                           {"u_tex", "u_stats", "u_res", "u_k", "u_seed", "u_p0", "u_p1", "u_ink", "u_crayon", "u_over",
                            "u_hasOver", "u_erase", "u_eraser", "u_star", "u_star2", "u_poof", "u_poofCol", "u_mode", "u_time", "u_click",
                            "u_beat"});
+    // Frame Gaps has its own: if those fail, only Frame Gaps is off (Sketch Vision still works)
+    if (ok) {
+        std::string keep = g.err;
+        g.fgOk = makeProgram(g.fill, shaders::kFgFill, {"u_col"}) && makeProgram(g.fgBlur, shaders::kFgBlur, {"u_tex", "u_dir"}) &&
+                 makeProgram(g.fg, shaders::kFrameGap, {"u_tex", "u_stats", "u_over", "u_mask", "u_hasOver", "u_sig", "u_w"});
+        if (!g.fgOk) log::error("Frame Gaps: {}", g.err);
+        g.err = keep;
+    }
     glUseProgram(static_cast<GLuint>(prog));
     if (!ok) {
         g.broken = true;
@@ -211,6 +227,8 @@ void freeSurf(Surf& S) {
     if (S.ofbo) glDeleteFramebuffers(1, &S.ofbo);
     if (S.lite) glDeleteTextures(1, &S.lite);
     if (S.lfbo) glDeleteFramebuffers(1, &S.lfbo);
+    if (S.mask[0]) glDeleteTextures(2, S.mask);
+    if (S.mfbo[0]) glDeleteFramebuffers(2, S.mfbo);
     S = Surf{};
 }
 
@@ -334,14 +352,14 @@ void effectUniforms(Prog const& p, int w, int h, float k) {
 
 // Everything we touch gets put back exactly, so cocos2d's GL state cache stays right.
 struct Saved {
-    GLint prog = 0, active = 0, tex[3] = {}, fbo = 0, vp[4] = {}, abuf = 0, vao = 0;
+    GLint prog = 0, active = 0, tex[4] = {}, fbo = 0, vp[4] = {}, abuf = 0, vao = 0;
     GLint attr[3] = {};
     GLboolean blend = 0, scissor = 0, depth = 0, cull = 0;
 
     void save() {
         glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
         glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
-        for (int i = 2; i >= 0; i--) {
+        for (int i = 3; i >= 0; i--) {
             glActiveTexture(GL_TEXTURE0 + i);
             glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex[i]);
         }
@@ -370,7 +388,7 @@ struct Saved {
         glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(abuf));
         glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(fbo));
         glViewport(vp[0], vp[1], vp[2], vp[3]);
-        for (int i = 2; i >= 0; i--) {
+        for (int i = 3; i >= 0; i--) {
             glActiveTexture(GL_TEXTURE0 + i);
             glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(tex[i]));
         }
@@ -468,13 +486,101 @@ void drawPlayersAlone(Surf const& S, std::vector<CCNode*> const& list) {
     if (scissor) glEnable(GL_SCISSOR_TEST);
 }
 
+// Is the Frame Gaps look drawn this frame? (on, in a level, nothing covering it)
+bool fgNow() {
+    if (g.broken || (g.tried && !g.fgOk) || !framegaps::wantLook()) return false;
+    auto gm = GameManager::sharedState();
+    return gm && gm->m_gameLayer && !levelCovered(gm->m_gameLayer);
+}
+
+// Frame Gaps: masks of the band and your path, blurred (for smooth edges), then the recolor.
+// Called inside process() with its GL state set up; draws over `target`.
+void drawFrameGaps(Surf& S, GLint target, int vx, int vy, int w, int h, bool hideIcons) {
+    // 1. the two shape pictures (made when the size changes)
+    if (S.mw != w || S.mh != h || !S.mask[0]) {
+        if (S.mask[0]) glDeleteTextures(2, S.mask);
+        if (!S.mfbo[0]) glGenFramebuffers(2, S.mfbo);
+        for (int i = 0; i < 2; i++) {
+            S.mask[i] = makeTex(w, h);
+            glBindFramebuffer(GL_FRAMEBUFFER, S.mfbo[i]);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, S.mask[i], 0);
+        }
+        S.mw = w;
+        S.mh = h;
+    }
+    static std::vector<float> band, path;
+    float upp = 1.f;
+    framegaps::maskShapes(band, path, upp);
+    if (!cfg().fgPath) path.clear();
+    CCSize win = CCDirector::sharedDirector()->getWinSize();
+    float unit = upp * (win.height > 1.f ? h / win.height : 1.f);  // screen pixels per game unit
+
+    glBindFramebuffer(GL_FRAMEBUFFER, S.mfbo[0]);
+    glViewport(0, 0, w, h);
+    glClearColor(0.f, 0.f, 0.f, 0.f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glUseProgram(g.fill.id);
+    glDisableVertexAttribArray(2);
+    for (int pass = 0; pass < 2; pass++) {
+        auto const& v = pass == 0 ? band : path;
+        if (v.size() < 6) continue;
+        glColorMask(pass == 0 ? GL_TRUE : GL_FALSE, pass == 1 ? GL_TRUE : GL_FALSE, GL_FALSE, GL_FALSE);  // band -> red, path -> green
+        glUniform4f(g.fill.u[F_COL], 1.f, 1.f, 1.f, 1.f);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, v.data());
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(v.size() / 2));
+    }
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glEnableVertexAttribArray(2);
+
+    // 2. blur them (x into the spare, y back)
+    float wm = 2.58f * unit, wd = 1.08f * unit, wn = 0.66f * unit;  // edge widths (from the reference pictures)
+    float sig = std::max(1.5f, wm * 0.5f + 1.f);
+    glUseProgram(g.fgBlur.id);
+    glUniform1i(g.fgBlur.u[FB_TEX], 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindFramebuffer(GL_FRAMEBUFFER, S.mfbo[1]);
+    glBindTexture(GL_TEXTURE_2D, S.mask[0]);
+    glUniform2f(g.fgBlur.u[FB_DIR], sig * 0.5f / w, 0.f);
+    drawQuad();
+    glBindFramebuffer(GL_FRAMEBUFFER, S.mfbo[0]);
+    glBindTexture(GL_TEXTURE_2D, S.mask[1]);
+    glUniform2f(g.fgBlur.u[FB_DIR], 0.f, sig * 0.5f / h);
+    drawQuad();
+
+    // 3. the look, over the game's frame
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(target));
+    glViewport(vx, vy, w, h);
+    glUseProgram(g.fg.id);
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, S.mask[0]);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, S.over);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, S.stat[0]);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, S.scene);
+    Prog const& P = g.fg;
+    glUniform1i(P.u[G_TEX], 0);
+    glUniform1i(P.u[G_STATS], 1);
+    glUniform1i(P.u[G_OVER], 2);
+    glUniform1i(P.u[G_MASK], 3);
+    glUniform1f(P.u[G_HASOVER], hideIcons ? 1.f : 0.f);
+    glUniform1f(P.u[G_SIG], sig);
+    glUniform3f(P.u[G_W], wm, wd, wn);
+    drawQuad();
+}
+
 // Draw the sketch over whatever is bound right now (the screen, or the video maker's picture).
 void process(Surf& S) {
-    if (!cfg().vision || g.broken) return;
+    if (g.broken) return;
+    if (!cfg().vision && !framegaps::wantLook()) return;
     if (!g.tried) {
         setup();
         if (g.broken) return;
     }
+    bool fg = fgNow();  // Frame Gaps takes over from the sketch while it's showing
+    if (!cfg().vision && !fg) return;
+    bool fgIcons = fg && cfg().fgSquares;  // the blue square stands in for your icon
 
     // where we draw: the bound framebuffer and the part of it the game drew into
     GLint target = 0, vp[4] = {};
@@ -483,7 +589,7 @@ void process(Surf& S) {
     int vx = vp[0], vy = vp[1], w = vp[2], h = vp[3];
     if (w < 16 || h < 16) return;
     // Light mode (slower PCs): draw the sketch at 2/3 size on screen, then stretch it (videos stay full size)
-    bool lite = cfg().lightMode && &S == &g.screen && glBlitFramebuffer != nullptr;
+    bool lite = !fg && cfg().lightMode && &S == &g.screen && glBlitFramebuffer != nullptr;
     int lw = lite ? util::maxv(16, (w * 2 / 3) & ~1) : w;
     int lh = lite ? util::maxv(16, (h * 2 / 3) & ~1) : h;
     {
@@ -511,7 +617,7 @@ void process(Surf& S) {
 
     // the player(s) alone, drawn by cocos2d itself into our picture
     auto plist = players();
-    if (cfg().visionIcon) plist.clear();  // your icon gets the sketch look too (no outline, not redrawn on top)
+    if (cfg().visionIcon && !fg) plist.clear();  // your icon gets the sketch look too (no outline, not redrawn on top)
     bool hasOver = !plist.empty();
     if (hasOver) drawPlayersAlone(S, plist);
 
@@ -561,6 +667,22 @@ void process(Surf& S) {
         glBindTexture(GL_TEXTURE_2D, S.stat[1]);
         glUniform2f(g.blur.u[B_DIR], 0.f, 1.f / S.sh);
         drawQuad();
+    }
+
+    if (fg) {
+        drawFrameGaps(S, target, vx, vy, w, h, fgIcons && hasOver);
+        s.restore();
+        // on top: your icon (only if the squares are off), then hit borders / hitboxes / markers and the squares
+        if (!fgIcons)
+            for (CCNode* n : plist) visitAt(n);
+        std::vector<CCNode*> marks;
+        visuals::overlayNodes(marks);
+        framegaps::overlayNodes(marks);
+        g.drawingOverlay = true;
+        for (CCNode* n : marks)
+            if (onScreen(n)) visitAt(n);
+        g.drawingOverlay = false;
+        return;
     }
 
     // 4. draw the sketch over the frame (Light mode: into the smaller picture first)
@@ -630,7 +752,11 @@ void frame() {
 void capture() { process(g.capture); }
 
 bool hideInScene(CCDrawNode* node) {
-    return cfg().vision && !g.broken && !g.drawingOverlay && visuals::isOverlayNode(node);
+    if (g.broken || g.drawingOverlay || !node) return false;
+    bool ours = visuals::isOverlayNode(node) || framegaps::isOverlayNode(node);
+    if (!ours) return false;
+    if (cfg().vision) return true;
+    return fgNow();
 }
 
 void onDeath(PlayerObject* player) {
@@ -675,7 +801,7 @@ void reset() {
     if (g.tried && !g.broken) {
         freeSurf(g.screen);
         freeSurf(g.capture);
-        for (Prog* p : {&g.stats, &g.blur, &g.sketch})
+        for (Prog* p : {&g.stats, &g.blur, &g.sketch, &g.fill, &g.fgBlur, &g.fg})
             if (p->id) glDeleteProgram(p->id);
     }
     g = State{};

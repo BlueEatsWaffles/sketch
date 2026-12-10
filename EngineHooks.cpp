@@ -24,6 +24,7 @@
 #include "Beat.hpp"
 #include "Photo.hpp"
 #include "Practice.hpp"
+#include "FrameGaps.hpp"
 
 using namespace geode::prelude;
 
@@ -57,6 +58,7 @@ class $modify(SKScheduler, CCScheduler) {
         photo::tick(realDt);
         practice::tick(realDt);
         beat::tick(realDt);
+        framegaps::frame(realDt);
     }
 };
 
@@ -110,6 +112,12 @@ bool handleKey(int key, bool down, bool repeat) {
 
     if (key == c.photoKey && !repeat) {
         photo::toggle();
+        return true;
+    }
+
+    if (key == c.frameGapsKey && !repeat) {
+        c.frameGaps = !c.frameGaps;
+        overlay::toast(c.frameGaps ? "Frame Gaps ON" : "Frame Gaps OFF");
         return true;
     }
 

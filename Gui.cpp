@@ -21,6 +21,7 @@
 #include "Ghost.hpp"
 #include "Photo.hpp"
 #include "Practice.hpp"
+#include "FrameGaps.hpp"
 #include "WinPaths.hpp"
 
 #include <Geode/Geode.hpp>
@@ -1906,6 +1907,22 @@ void tabPractice() {
     auto& c = cfg();
     char b[320];
 
+    ui::section("Frame Gaps");
+    ui::toggle("Frame Gaps", &c.frameGaps,
+               "Shows how much room you have. The level turns red, the green band is everywhere your hitbox can be "
+               "and still get through (wide = easy, a thin sliver = almost frame perfect), and blue is the path you took.");
+    if (ui::subBegin("##fgsub", c.frameGaps)) {
+        ui::toggle("Show my path (blue)", &c.fgPath);
+        ui::toggle("Show my hitbox as a blue square", &c.fgSquares, "Off = your normal icon shows instead.");
+        ui::keybind("Frame Gaps on/off key", &c.frameGapsKey);
+        std::string st = framegaps::status();
+        ui::status(framegaps::platformerLevel() ? 1 : 2, st.c_str(), "");
+        ui::note("Works out the gap with its own copy of the game's physics, and learns the exact numbers by watching you play. "
+                 "Things that move (move triggers) and a few special objects (teleports, dash orbs) aren't predicted: "
+                 "the band starts fresh after them.");
+        ui::subEnd();
+    }
+
     ui::section("Daily streak");
     int st = practice::streak();
     if (st > 0)
@@ -2037,6 +2054,7 @@ Findable const kFind[] = {
     {"Death map: where you die the most", kTabPractice}, {"Ghost race: race your best run", kTabPractice},
     {"Practice coach: hardest part, attempts, time played", kTabPractice}, {"Daily practice streak", kTabPractice},
     {"Photo mode: freeze, zoom, save a big picture", 7}, {"Beat drawing: lines dance to the music", 3},
+    {"Frame Gaps: see how much room you have (green band, frame perfect parts)", kTabPractice},
 };
 
 // true = results are showing (the tab itself is hidden until you pick one or clear the box)

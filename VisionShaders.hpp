@@ -998,4 +998,218 @@ void main() {
 }
 )SV";
 
+inline constexpr char const* kFgFill =
+    R"SV(float sv_hash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+float sv_noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = sv_hash(i);
+    float b = sv_hash(i + vec2(1.0, 0.0));
+    float c = sv_hash(i + vec2(0.0, 1.0));
+    float d = sv_hash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+// 1 below lo, 0 above hi (lo < hi; GLSL smoothstep with reversed edges is undefined)
+float sv_down(float lo, float hi, float x) { return 1.0 - smoothstep(lo, hi, x); }
+
+// rounded box and 5-point star shapes (distance < 0 = inside)
+float sv_box(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+float sv_star(vec2 p, float r, float rf) {
+    vec2 k1 = vec2(0.809016994375, -0.587785252292);
+    vec2 k2 = vec2(-k1.x, k1.y);
+    p.x = abs(p.x);
+    p -= 2.0 * max(dot(k1, p), 0.0) * k1;
+    p -= 2.0 * max(dot(k2, p), 0.0) * k2;
+    p.x = abs(p.x);
+    p.y -= r;
+    vec2 ba = rf * vec2(-k1.y, k1.x) - vec2(0.0, 1.0);
+    float h = clamp(dot(p, ba) / dot(ba, ba), 0.0, r);
+    return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+}
+vec2 sv_rot(vec2 p, float a) {
+    float c = cos(a);
+    float s = sin(a);
+    return vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+}
+// Frame Gaps: fill shapes with one flat color (the band / trail masks).
+varying vec2 v_uv;
+uniform vec4 u_col;
+void main() {
+    gl_FragColor = u_col;
+}
+)SV";
+
+inline constexpr char const* kFgBlur =
+    R"SV(float sv_hash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+float sv_noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = sv_hash(i);
+    float b = sv_hash(i + vec2(1.0, 0.0));
+    float c = sv_hash(i + vec2(0.0, 1.0));
+    float d = sv_hash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+// 1 below lo, 0 above hi (lo < hi; GLSL smoothstep with reversed edges is undefined)
+float sv_down(float lo, float hi, float x) { return 1.0 - smoothstep(lo, hi, x); }
+
+// rounded box and 5-point star shapes (distance < 0 = inside)
+float sv_box(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+float sv_star(vec2 p, float r, float rf) {
+    vec2 k1 = vec2(0.809016994375, -0.587785252292);
+    vec2 k2 = vec2(-k1.x, k1.y);
+    p.x = abs(p.x);
+    p -= 2.0 * max(dot(k1, p), 0.0) * k1;
+    p -= 2.0 * max(dot(k2, p), 0.0) * k2;
+    p.x = abs(p.x);
+    p.y -= r;
+    vec2 ba = rf * vec2(-k1.y, k1.x) - vec2(0.0, 1.0);
+    float h = clamp(dot(p, ba) / dot(ba, ba), 0.0, r);
+    return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+}
+vec2 sv_rot(vec2 p, float a) {
+    float c = cos(a);
+    float s = sin(a);
+    return vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+}
+// Frame Gaps: soft blur of the band / trail masks (one direction at a time).
+// The blur turns the hard edges into a smooth ramp, so the outlines come out smooth.
+varying vec2 v_uv;
+uniform sampler2D u_tex;
+uniform vec2 u_dir;     // half a "sigma" step in uv, along x or y
+void main() {
+    vec4 c = texture2D(u_tex, v_uv);
+    float wsum = 1.0;
+    for (int i = 1; i <= 6; i++) {
+        float fi = float(i);
+        float w = exp(-0.125 * fi * fi);
+        c += (texture2D(u_tex, v_uv + u_dir * fi) + texture2D(u_tex, v_uv - u_dir * fi)) * w;
+        wsum += 2.0 * w;
+    }
+    gl_FragColor = c / wsum;
+}
+)SV";
+
+inline constexpr char const* kFrameGap =
+    R"SV(float sv_hash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+float sv_noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = sv_hash(i);
+    float b = sv_hash(i + vec2(1.0, 0.0));
+    float c = sv_hash(i + vec2(0.0, 1.0));
+    float d = sv_hash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+// 1 below lo, 0 above hi (lo < hi; GLSL smoothstep with reversed edges is undefined)
+float sv_down(float lo, float hi, float x) { return 1.0 - smoothstep(lo, hi, x); }
+
+// rounded box and 5-point star shapes (distance < 0 = inside)
+float sv_box(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+float sv_star(vec2 p, float r, float rf) {
+    vec2 k1 = vec2(0.809016994375, -0.587785252292);
+    vec2 k2 = vec2(-k1.x, k1.y);
+    p.x = abs(p.x);
+    p -= 2.0 * max(dot(k1, p), 0.0) * k1;
+    p -= 2.0 * max(dot(k2, p), 0.0) * k2;
+    p.x = abs(p.x);
+    p.y -= r;
+    vec2 ba = rf * vec2(-k1.y, k1.x) - vec2(0.0, 1.0);
+    float h = clamp(dot(p, ba) / dot(ba, ba), 0.0, r);
+    return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+}
+vec2 sv_rot(vec2 p, float a) {
+    float c = cos(a);
+    float s = sin(a);
+    return vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+}
+// Frame Gaps look: the level washed red, the frame gap green, your path blue.
+varying vec2 v_uv;
+uniform sampler2D u_tex;    // the game's frame
+uniform sampler2D u_stats;  // small blurred picture: r = how bright around here
+uniform sampler2D u_over;   // the player(s) drawn alone (hidden: the blue square stands in)
+uniform sampler2D u_mask;   // blurred masks: r = frame gap band, g = your path
+uniform float u_hasOver;
+uniform float u_sig;        // how much the masks were blurred (pixels)
+uniform vec3 u_w;           // light green edge width, dark edge width, path outline width (pixels)
+
+float fg_luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+// blurred mask value -> how far inside the shape this pixel is (pixels, < 0 = outside)
+float fg_dist(float b) {
+    b = clamp(b, 0.002, 0.998);
+    return u_sig * log(b / (1.0 - b)) / 1.702;
+}
+// 0..1: is d inside [a, b] (soft by one pixel)
+float fg_band(float d, float a, float b) {
+    return smoothstep(a - 0.6, a + 0.6, d) * (1.0 - smoothstep(b - 0.6, b + 0.6, d));
+}
+
+void main() {
+    vec3 c = texture2D(u_tex, v_uv).rgb;
+    float L = fg_luma(c);
+    float M = texture2D(u_stats, v_uv).r;
+    // the icon (and its ship / UFO) disappears: the blue square marks the player instead
+    float pa = texture2D(u_over, v_uv).a * u_hasOver;
+    L = mix(L, M, pa);
+    float detail = abs(L - M) * (1.0 - pa);
+
+    // red: dark parts dark red, light parts light red
+    vec3 redDark = vec3(179.0, 32.0, 45.0) / 255.0;
+    vec3 redLight = vec3(216.0, 68.0, 80.0) / 255.0;
+    float t = smoothstep(0.10, 0.40, L);
+    vec3 col = mix(redDark, redLight, t);
+    col = mix(col, vec3(226.0, 80.0, 92.0) / 255.0, smoothstep(0.12, 0.35, L - M) * 0.35);
+
+    // green: the frame gap (details show through a little darker)
+    vec3 green = vec3(133.0, 207.0, 137.0) / 255.0;
+    vec3 greenDark = vec3(94.0, 168.0, 98.0) / 255.0;
+    vec3 gcol = mix(green, greenDark, smoothstep(0.06, 0.26, detail) * 0.7);
+
+    // blue: your path (details barely show)
+    vec3 blue = vec3(63.0, 173.0, 239.0) / 255.0;
+    vec3 blueDark = vec3(50.0, 150.0, 214.0) / 255.0;
+    vec3 bcol = mix(blue, blueDark, smoothstep(0.08, 0.3, detail) * 0.3);
+
+    vec2 m = texture2D(u_mask, v_uv).rg;
+    float dg = fg_dist(m.r);
+    float db = fg_dist(m.g);
+
+    // frame gap: fill, then a thin dark line outside and a light green line inside its edge
+    col = mix(col, gcol, smoothstep(-0.5, 0.5, dg));
+    col = mix(col, vec3(24.0, 62.0, 20.0) / 255.0, fg_band(dg, -u_w.y, 0.0) * 0.9);
+    col = mix(col, vec3(182.0, 247.0, 186.0) / 255.0, fg_band(dg, 0.0, u_w.x));
+
+    // your path on top, with a navy outline
+    col = mix(col, bcol, smoothstep(-0.5, 0.5, db));
+    col = mix(col, vec3(0.0, 71.0, 119.0) / 255.0, fg_band(db, -u_w.z, u_w.z) * 0.95);
+
+    gl_FragColor = vec4(col, 1.0);
+}
+)SV";
+
 }  // namespace vision::shaders

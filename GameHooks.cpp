@@ -12,6 +12,7 @@
 #include "Practice.hpp"
 #include "Ghost.hpp"
 #include "Photo.hpp"
+#include "FrameGaps.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
@@ -29,6 +30,7 @@ class $modify(SKPlayLayer, PlayLayer) {
         vision::onLevelGone();
         practice::forgetLevel();
         ghost::forgetLevel();
+        framegaps::onLevelEnter();
         hacks::g_inInit = true;
         bool ok = PlayLayer::init(level, dontCreateObjects);
         hacks::g_inInit = false;
@@ -54,6 +56,7 @@ class $modify(SKPlayLayer, PlayLayer) {
         bot::onReset(this, hacks::g_inInit);
         practice::onReset(this);
         ghost::onReset(this);
+        framegaps::onReset(this);
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {
@@ -82,6 +85,7 @@ class $modify(SKPlayLayer, PlayLayer) {
             stats::onDeath(this);
             practice::onDeath(this);
             ghost::onDeath(this);
+            framegaps::onDeath(this, player);
             hacks::onDeath(this);
             render::onDeath();
         }
@@ -112,6 +116,7 @@ class $modify(SKPlayLayer, PlayLayer) {
         photo::onLevelGone();
         practice::onQuit(this);
         ghost::onQuit(this);
+        framegaps::onQuit();
         vision::onLevelGone();
         saveConfigIfChanged();
         PlayLayer::onQuit();
@@ -176,6 +181,7 @@ class $modify(SKGameLayer, GJBaseGameLayer) {
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
         if (pl && !predictor::active()) {
             stats::onButton(down, button, isPlayer1);
+            framegaps::onButton(pl, down, button, isPlayer1);
             if (down) visuals::addClickMarker(pl, isPlayer1);
             if (down) vision::onClick(!isPlayer1 && pl->m_player2 && pl->m_player2->isVisible() ? pl->m_player2 : pl->m_player1);
         }
@@ -199,6 +205,7 @@ class $modify(SKGameLayer, GJBaseGameLayer) {
             stats::afterTick(this);
             visuals::afterTick(this);
             ghost::afterTick(hacks::asPlay(this));
+            framegaps::afterTick(hacks::asPlay(this));
         }
     }
 

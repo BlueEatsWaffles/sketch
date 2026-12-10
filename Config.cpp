@@ -53,6 +53,7 @@ void visitAll(MenuConfig& c, V& v) {
     F(clipOn); F(clipKeep); F(clipKey); F(clipRes); F(clipFps); F(clipGame); F(clipMic); F(clipGameVol); F(clipMicVol); F(lightMode); F(lightChecked);
     F(autoSong); F(deleteSongs); F(noGhostTrail); F(noParticles); F(orbScale); F(perfBoost); F(texturePack); F(visionIcon);
     F(deathMap); F(ghostOn); F(ghostAlpha); F(ghostMyColors); F(ghostPractice); F(ghostRace); F(photoKey); F(photoScale); F(beatDraw); F(beatStrength);
+    F(frameGaps); F(frameGapsKey); F(fgPath); F(fgSquares);
     // predict
     F(predictTiming); F(predictMargin); F(predictBudget); F(predictVerify); F(predictShow); F(predictFormat);
     F(predictDir);

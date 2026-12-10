@@ -29,6 +29,8 @@ A hand-drawn, notebook-style mod menu. Press **Tab** to open it (change the key 
   ghost race (race a see-through copy of your best run), a practice coach (hardest part, are you getting better?)
   and a daily streak. Plus **photo mode** (freeze, zoom in, save a picture up to 4x your screen) and **beat drawing**
   (Sketch Vision lines jump to the music)
+- **New in v1.51**: **Frame Gaps** (Practice tab): the level turns red, a green band shows all the room you have to
+  survive (a thin sliver = almost frame perfect), your path is blue and your hitbox is a blue square
 - **Light mode**: on slower PCs sketch turns itself down (Sketch Vision drawn smaller, fewer menu effects)
 - **Accounts**: make a free sketch account (you stay logged in on your PC) and switch between accounts. Connect Discord if you want:
   Moderators get Black Hole and Dimension Rift automatically, and Creators get everything plus the Versions tab

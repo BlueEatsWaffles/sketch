@@ -141,6 +141,15 @@ game sound and your microphone. If a hack like noclip is on, the clip gets a red
 - **Beat drawing** (Visual tab, Sketch Vision): sketch listens to the song and the lines jump, thicken and wobble on every beat.
 - Screenshots (and photos) are now squeezed properly, so the PNG files are much smaller.
 
+**New in v1.51**:
+- **Frame Gaps** (Practice tab): shows how much room you have to survive. The level is washed red, a **green band**
+  shows everywhere your hitbox can be and still get through (wide = forgiving, a razor-thin sliver = almost frame
+  perfect), your real path is drawn in **blue**, and your hitbox is a **blue square** (two in dual).
+  It works it out with its own copy of the game's physics (cube, ship, ball, UFO, wave, robot, spider, swing, with
+  portals, pads and orbs), on its own thread so the game stays smooth, and it learns the exact numbers by watching you
+  play. Moving objects (move triggers) and teleports / dash orbs aren't predicted: the band starts fresh after them.
+  Not for platformer levels. Turn it on in the Practice tab or set a key.
+
 **Light mode** (new, Extra tab): for slower PCs (like 4 GB of memory or a basic Intel graphics chip). sketch turns it on
 by itself the first time on a PC like that: Sketch Vision draws at 2/3 size and gets stretched (much less work), the
 heavy menu effects turn off, and clips stay at 720p, 30 FPS.
@@ -166,7 +175,7 @@ Big updates (like v1.40 -> v1.50) are posted to #archives automatically by the b
 You need a free GitHub account. GitHub's computers build the mod for you.
 There are **no folders** to upload, just files.
 
-1. Unzip the zip I sent (for example `sketch v1.501.zip`).
+1. Unzip the zip I sent (for example `sketch v1.51.zip`).
 2. On github.com, tap **+** (top right), then **New repository**. Name it `sketchbook-menu`,
    tick **Add a README file**, and tap **Create repository**.
 3. Tap **Add file**, then **Upload files**. Pick **all the files** from the unzipped folder

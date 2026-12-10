@@ -252,6 +252,11 @@ struct MenuConfig {
     // beat drawing: Sketch Vision lines dance to the song
     bool beatDraw = false;
     float beatStrength = 1.f;
+    // frame gaps (v1.51): red level, green = the room you have to survive, blue = your path
+    bool frameGaps = false;
+    int frameGapsKey = -1;      // -1 = no key
+    bool fgPath = true;         // show the blue path you took
+    bool fgSquares = true;      // show your hitbox as a blue square
     bool muteUnfocused = false;
 
     // ---- render (video maker) --------------------------------------------
