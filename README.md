@@ -151,6 +151,10 @@ game sound and your microphone. If a hack like noclip is on, the clip gets a red
   It learns the floor and ceiling of flying parts the first time you touch them, and keeps what it learned for
   next time. Not for platformer levels. Turn it on in the Practice tab or set a key. If the band ever doesn't match
   the game, **Save a Frame Gaps report** (Practice tab) and send the file: it shows exactly what to fix.
+- **Frame Gaps from macros**: when a macro plays (sketch's bot, or the bot in Eclipse, Mega Hack, xdBot or any
+  other mod menu), sketch notices (the clicks come with no real key or mouse press), records the run and makes the
+  whole level's frame gaps from it in the background. When it says they're ready, turn the macro off and play:
+  the band is already there for the whole level and follows the real game wherever the macro went. Saved per level.
 
 **Light mode** (new, Extra tab): for slower PCs (like 4 GB of memory or a basic Intel graphics chip). sketch turns it on
 by itself the first time on a PC like that: Sketch Vision draws at 2/3 size and gets stretched (much less work), the

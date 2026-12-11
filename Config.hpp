@@ -257,6 +257,7 @@ struct MenuConfig {
     int frameGapsKey = -1;      // -1 = no key
     bool fgPath = true;         // show the blue path you took
     bool fgSquares = true;      // show your hitbox as a blue square
+    bool fgFromMacro = true;    // when a macro plays, make the whole level's gaps from its run
     bool muteUnfocused = false;
 
     // ---- render (video maker) --------------------------------------------

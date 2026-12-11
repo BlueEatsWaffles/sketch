@@ -20,6 +20,8 @@ void onReset(PlayLayer* pl);
 void onDeath(PlayLayer* pl, PlayerObject* who);
 void onQuit();
 void onButton(PlayLayer* pl, bool down, int button, bool isPlayer1);
+void onPhysicalInput();          // any real key / controller press (to tell you apart from a macro)
+void onLevelComplete(PlayLayer* pl);
 void afterTick(PlayLayer* pl);   // every physics tick
 void frame(float dt);            // every frame
 
@@ -38,5 +40,10 @@ bool platformerLevel();
 bool saveReport(std::string& where);  // writes "frame gaps report.txt" (to help fix the physics)
 void forgetPhysics();                 // throw away what it learned
 void saveLearned();                   // keep what it learned for next time (on exit)
+// Macros: when one plays (sketch's bot or any other mod menu's), its run is recorded and the
+// whole level's frame gaps are made from it, so they're ready when you play it yourself.
+std::string macroStatus();
+bool hasSaved();
+void deleteSaved();
 
 }  // namespace framegaps

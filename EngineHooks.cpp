@@ -173,6 +173,7 @@ bool handleKey(int key, bool down, bool repeat) {
 
 class $modify(SKKeyboard, CCKeyboardDispatcher) {
     bool dispatchKeyboardMSG(enumKeyCodes key, bool isKeyDown, bool isKeyRepeat, double timestamp) {
+        if (isKeyDown && !isKeyRepeat) framegaps::onPhysicalInput();  // a real key (or controller) press
         if (handleKey(static_cast<int>(key), isKeyDown, isKeyRepeat)) return true;
         return CCKeyboardDispatcher::dispatchKeyboardMSG(key, isKeyDown, isKeyRepeat, timestamp);
     }

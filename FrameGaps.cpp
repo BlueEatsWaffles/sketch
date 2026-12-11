@@ -1,6 +1,8 @@
 #include "FrameGaps.hpp"
 #include "Config.hpp"
 #include "FrameGapsCore.hpp"
+#include "Bot.hpp"
+#include "Overlay.hpp"
 #include "Paths.hpp"
 #include "Predict.hpp"
 #include "Util.hpp"
@@ -14,6 +16,7 @@
 #include <fstream>
 #include <mutex>
 #include <thread>
+#include <unordered_set>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -500,8 +503,32 @@ struct Level {
     size_t logAt = 0;
     std::vector<EventLog> events;
     int logTick = 0;
+    // the whole level's frame gaps, made from a macro run (sorted by x)
+    bool savedLoaded = false;
+    std::string key;
+    std::vector<HistTick> saved;
+    float savedStart = 0.f, savedEnd = 0.f;
+    std::string savedFrom;
+    float lenGuess = 0.f;  // how long the level is (from the % and where you are)
 };
 Level lv;
+
+// A run being recorded (every attempt is; only macro runs get used)
+struct Recording {
+    std::vector<float> xs;
+    std::vector<fgcore::State> truth;
+    int players = 1;
+    std::vector<Shape> shapes;
+    std::unordered_set<int> ids;
+    float gathered = -1e30f;
+    int botDowns = 0, humanDowns = 0;
+    bool macro = false;
+    bool announced = false;
+    std::string source;
+    bool broken = false;  // something it can't use changed mid-run
+};
+Recording rec;
+double g_lastPhysical = -100.0;  // last real key / mouse press (any)
 
 // One attempt (reset on every respawn)
 struct Attempt {
@@ -529,6 +556,122 @@ struct Attempt {
     int lastLearnRestart = 0;
 };
 Attempt at;
+
+// ---------------------------------------------------------------------------
+//  Making a whole level's frame gaps from a macro run (its own thread)
+// ---------------------------------------------------------------------------
+struct Job {
+    std::vector<float> xs;
+    std::vector<fgcore::State> truth;
+    int players = 1;
+    std::vector<Shape> shapes;
+    fgcore::Params prm;
+    std::string key, from;
+    unsigned objects = 0;
+};
+
+class Producer {
+public:
+    void start(Job job) {
+        cancel();
+        m_cancel = false;
+        m_progress = 0.f;
+        m_state = 1;
+        m_thread = std::thread([this, j = std::move(job)]() mutable { run(std::move(j)); });
+    }
+    void cancel() {
+        m_cancel = true;
+        if (m_thread.joinable()) m_thread.join();
+        if (m_state == 1) m_state = 0;
+    }
+    int state() const { return m_state.load(); }  // 0 idle, 1 working, 2 done (result waiting), 3 failed
+    float progress() const { return m_progress.load(); }
+    // take the finished band (once)
+    bool take(std::vector<HistTick>& out, std::string& key, std::string& from) {
+        if (m_state != 2) return false;
+        if (m_thread.joinable()) m_thread.join();
+        out = std::move(m_out);
+        key = m_key;
+        from = m_from;
+        m_state = 0;
+        return true;
+    }
+
+private:
+    void run(Job j) {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        std::vector<HistTick> out;
+        size_t n = std::min(j.xs.size(), j.truth.size());
+        LocalWorld world;
+        world.add(j.shapes);
+        world.covered = 1e30f;
+        fgcore::Settings set;
+        set.cap = 1536;
+        set.keepTicks = 640;
+        float lo = 1e30f, hi = -1e30f;
+        for (auto const& t : j.truth)
+            for (int p = 0; p < j.players; p++) {
+                lo = std::min(lo, t.p[p].y);
+                hi = std::max(hi, t.p[p].y);
+            }
+        set.killBelow = std::min(lo, 90.f) - 400.f;
+        set.killAbove = hi + 600.f;
+        fgcore::Sim sim;
+        sim.follow(&j.xs, &j.truth, 2.5f);
+        float dx = n > 1 ? j.xs[1] - j.xs[0] : 1.3f;
+        sim.start(&world, j.prm, set, j.truth[0], j.players, j.xs[0], dx);
+        while (sim.ticks() < static_cast<int>(n) && !m_cancel) {
+            int want = std::min(32, static_cast<int>(n) - sim.ticks());
+            if (sim.extend(want) <= 0) break;
+            if (sim.ticks() % 256 < 32) sim.finish();
+            m_progress = static_cast<float>(sim.ticks()) / static_cast<float>(n);
+        }
+        if (m_cancel) {
+            m_state = 0;
+            return;
+        }
+        sim.finish();
+        for (size_t t = 0; t < n; t++) {
+            auto b = sim.band(static_cast<int>(t));
+            HistTick h;
+            h.x = j.xs[t];
+            h.hw = b ? b->hw : 15.f;
+            for (int p = 0; p < j.players; p++) {
+                if (b) h.s[p] = b->s[p];
+                // the macro got through here, so it's always part of the gap
+                fgcore::P const& tp = j.truth[t].p[p];
+                float hh = j.prm.halfH(tp.mode, tp.flags & fgcore::F_MINI);
+                fgcore::Span me{tp.y - hh, tp.y + hh};
+                bool merged = false;
+                for (auto& sp : h.s[p])
+                    if (me.lo <= sp.hi + 1.5f && sp.lo <= me.hi + 1.5f) {
+                        sp.lo = std::min(sp.lo, me.lo);
+                        sp.hi = std::max(sp.hi, me.hi);
+                        merged = true;
+                    }
+                if (!merged) h.s[p].push_back(me);
+                std::sort(h.s[p].begin(), h.s[p].end(), [](fgcore::Span const& a, fgcore::Span const& c) { return a.lo < c.lo; });
+            }
+            out.push_back(std::move(h));
+        }
+        m_out = std::move(out);
+        m_key = j.key;
+        m_from = j.from;
+        m_state = 2;
+    }
+
+    std::thread m_thread;
+    std::atomic<bool> m_cancel{false};
+    std::atomic<int> m_state{0};
+    std::atomic<float> m_progress{0.f};
+    std::vector<HistTick> m_out;
+    std::string m_key, m_from;
+};
+
+Producer& producer() {
+    static Producer* p = new Producer();
+    return *p;
+}
 
 // physics learned by watching you (saved, so it's right from the start next time)
 fgcore::Params g_prm;
@@ -565,6 +708,93 @@ void savePhysics() {
     f.write(reinterpret_cast<char const*>(&size), sizeof(size));
     f.write(reinterpret_cast<char const*>(&g_prm), sizeof(g_prm));
     g_prmDirty = false;
+}
+
+// ---- the whole level's frame gaps, saved per level --------------------------
+constexpr uint32_t kBandMagic = 0x46474231u;  // "FGB1"
+
+std::string levelKey(PlayLayer* pl) {
+    if (!pl || !pl->m_level) return "";
+    int id = pl->m_level->m_levelID.value();
+    if (id > 0) return std::to_string(id);
+    // a level that isn't online: its name and size
+    std::string name = pl->m_level->m_levelName;
+    uint32_t h = 2166136261u;
+    for (char c : name) h = (h ^ static_cast<uint8_t>(c)) * 16777619u;
+    unsigned objs = pl->m_objects ? pl->m_objects->count() : 0u;
+    char b[64];
+    std::snprintf(b, sizeof(b), "local %08x %u", h, objs);
+    return b;
+}
+
+std::filesystem::path bandFile(std::string const& key) { return paths::save() / "frame gaps" / (key + ".fgb"); }
+
+void setSavedRange() {
+    lv.savedStart = lv.saved.empty() ? 0.f : lv.saved.front().x;
+    lv.savedEnd = lv.saved.empty() ? 0.f : lv.saved.back().x;
+}
+
+bool writeBand(std::string const& key, std::vector<HistTick> const& band, std::string const& from) {
+    std::error_code ec;
+    std::filesystem::create_directories(paths::save() / "frame gaps", ec);
+    std::ofstream f(bandFile(key), std::ios::binary | std::ios::trunc);
+    if (!f) return false;
+    auto put = [&](auto v) { f.write(reinterpret_cast<char const*>(&v), sizeof(v)); };
+    put(kBandMagic);
+    put(static_cast<uint32_t>(from.size()));
+    f.write(from.data(), static_cast<std::streamsize>(from.size()));
+    put(static_cast<uint32_t>(band.size()));
+    for (auto const& h : band) {
+        put(h.x);
+        put(h.hw);
+        for (int p = 0; p < 2; p++) {
+            put(static_cast<uint16_t>(h.s[p].size()));
+            for (auto const& sp : h.s[p]) {
+                put(sp.lo);
+                put(sp.hi);
+            }
+        }
+    }
+    return static_cast<bool>(f);
+}
+
+bool readBand(std::string const& key, std::vector<HistTick>& band, std::string& from) {
+    std::ifstream f(bandFile(key), std::ios::binary);
+    if (!f) return false;
+    auto get = [&](auto& v) { f.read(reinterpret_cast<char*>(&v), sizeof(v)); return static_cast<bool>(f); };
+    uint32_t magic = 0, len = 0, n = 0;
+    if (!get(magic) || magic != kBandMagic || !get(len) || len > 1000) return false;
+    from.resize(len);
+    f.read(from.data(), static_cast<std::streamsize>(len));
+    if (!get(n) || n > 2000000) return false;
+    band.clear();
+    band.reserve(n);
+    for (uint32_t i = 0; i < n; i++) {
+        HistTick h;
+        if (!get(h.x) || !get(h.hw)) return false;
+        for (int p = 0; p < 2; p++) {
+            uint16_t c = 0;
+            if (!get(c) || c > 512) return false;
+            h.s[p].resize(c);
+            for (auto& sp : h.s[p])
+                if (!get(sp.lo) || !get(sp.hi)) return false;
+        }
+        band.push_back(std::move(h));
+    }
+    return true;
+}
+
+// put a new run's band into the saved one (the new one wins where they overlap)
+void mergeSaved(std::vector<HistTick>&& fresh) {
+    if (fresh.empty()) return;
+    float a = fresh.front().x, b = fresh.back().x;
+    std::vector<HistTick> keep;
+    for (auto& h : lv.saved)
+        if (h.x < a - 0.5f || h.x > b + 0.5f) keep.push_back(std::move(h));
+    for (auto& h : fresh) keep.push_back(std::move(h));
+    std::stable_sort(keep.begin(), keep.end(), [](HistTick const& x, HistTick const& y) { return x.x < y.x; });
+    lv.saved = std::move(keep);
+    setSavedRange();
 }
 
 void event(float x, float y, std::string what) {
@@ -823,7 +1053,56 @@ void newLevel(PlayLayer* pl) {
     savePhysics();
     lv = Level{};
     at = Attempt{};
+    rec = Recording{};
     lv.pl = pl;
+}
+
+// mod menus with a macro bot that are installed (just for the name shown)
+std::string macroMenus() {
+    static struct { char const* id; char const* name; } const menus[] = {
+        {"eclipse.eclipse-menu", "Eclipse"}, {"absolllute.megahack", "Mega Hack"}, {"zilko.xdbot", "xdBot"},
+        {"tobyadd.gdh", "GDH"}, {"thesillydoggo.qolmod", "QOLMod"}, {"firee.prism", "Prism Menu"},
+        {"toastexgd.toastyreplay", "ToastyReplay"}, {"toastexgd.toastyreplay-lite", "ToastyReplay-Lite"},
+    };
+    std::string out;
+    for (auto const& m : menus)
+        if (Loader::get()->getLoadedMod(m.id)) out += (out.empty() ? "" : " / ") + std::string(m.name);
+    return out.empty() ? "a macro bot" : out;
+}
+
+void loadSaved(PlayLayer* pl) {
+    lv.savedLoaded = true;
+    lv.key = levelKey(pl);
+    lv.saved.clear();
+    if (lv.key.empty()) return;
+    std::string from;
+    if (readBand(lv.key, lv.saved, from)) {
+        lv.savedFrom = from;
+        setSavedRange();
+    } else {
+        lv.saved.clear();
+    }
+}
+
+// the run is over (beaten or died): if a macro played it, make the frame gaps from it
+void finishRecording(bool won) {
+    if (!cfg().fgFromMacro || !rec.macro || rec.broken || rec.truth.size() < 240 || lv.key.empty()) return;
+    float endX = rec.xs.back();
+    // only if it adds something: covers more than what's saved already
+    // (to make it again from scratch, delete the saved gaps in the menu)
+    (void)won;
+    if (!lv.saved.empty() && endX <= lv.savedEnd + 30.f && rec.xs.front() >= lv.savedStart - 30.f) return;
+    Job j;
+    j.xs = std::move(rec.xs);
+    j.truth = std::move(rec.truth);
+    j.players = rec.players;
+    j.shapes = std::move(rec.shapes);
+    j.prm = g_prm;
+    j.key = lv.key;
+    j.from = rec.source.empty() ? "a macro" : rec.source;
+    producer().start(std::move(j));
+    rec = Recording{};
+    overlay::toast("Frame Gaps: making this level's gaps from the macro run...", overlay::Good);
 }
 
 // ---- drawing helpers ------------------------------------------------------
@@ -928,6 +1207,7 @@ void onReset(PlayLayer* pl) {
     if (lv.pl != pl) newLevel(pl);
     thinker().stop();
     at = Attempt{};
+    rec = Recording{};
     // objects can be added while playing: make the list again between attempts if it changed
     if (pl && pl->m_objects && pl->m_objects->count() != lv.indexCount) lv.index.clear();
 }
@@ -938,6 +1218,12 @@ void onDeath(PlayLayer* pl, PlayerObject*) {
     for (auto& t : at.trail)
         if (!t.empty()) t.back().brk = true;
     if (at.anchored) event(at.prev[0].x, at.prev[0].y, "died");
+    finishRecording(false);
+}
+
+void onLevelComplete(PlayLayer* pl) {
+    if (pl != lv.pl) return;
+    finishRecording(true);
 }
 
 void onQuit() {
@@ -948,7 +1234,30 @@ void onButton(PlayLayer* pl, bool down, int button, bool isPlayer1) {
     if (button != 1) return;
     (void)pl;
     lv.hold[isPlayer1 ? 0 : 1] = down;
+    if (!down) return;
+    // Who pressed it? A real press comes with a key / mouse button really being down (or a key
+    // event just before). A macro's press comes from nowhere. Works with any mod menu's bot.
+    bool sketchBot = bot::injecting() || bot::state() == bot::State::Play;
+    bool physical = util::now() - g_lastPhysical < 0.25;
+    if (!physical)
+        for (int vk : {static_cast<int>(VK_LBUTTON), static_cast<int>(VK_RBUTTON), static_cast<int>(VK_SPACE), static_cast<int>(VK_UP),
+                       static_cast<int>('W'), static_cast<int>(VK_RETURN)})
+            if (GetAsyncKeyState(vk) & 0x8001) physical = true;  // down now, or pressed since the last check
+    if (sketchBot) {
+        rec.botDowns++;
+        rec.source = "sketch's bot";
+    } else if (physical) {
+        rec.humanDowns++;
+    } else {
+        rec.botDowns++;
+    }
+    if (!rec.macro && rec.botDowns >= 3 && rec.botDowns > rec.humanDowns * 3) {
+        rec.macro = true;
+        if (rec.source.empty()) rec.source = macroMenus();
+    }
 }
+
+void onPhysicalInput() { g_lastPhysical = util::now(); }
 
 void afterTick(PlayLayer* pl) {
     if (!usable(pl)) {
@@ -963,6 +1272,11 @@ void afterTick(PlayLayer* pl) {
     loadPhysics();
     thinker().ensure();
     if (lv.index.empty() && pl->m_objects && pl->m_objects->count() > 0) buildIndex(pl);
+    if (!lv.savedLoaded) loadSaved(pl);
+    if (at.realTicks % 60 == 0 && pl->m_player1) {
+        float pct = pl->getCurrentPercent();
+        if (pct > 2.f && pct < 99.5f) lv.lenGuess = pl->m_player1->getPositionX() / (pct / 100.f);
+    }
 
     bool dual = pl->m_gameState.m_isDualMode && pl->m_player2;
     bool twoP = pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode;
@@ -1042,8 +1356,50 @@ void afterTick(PlayLayer* pl) {
         if (t.size() > 30000) t.erase(t.begin(), t.begin() + 10000);
     }
 
-    // 3. keep the guess honest: start over when it really can't explain what happened
+    // 2b. record the run (used if it turns out a macro is playing)
     int players = (dual && !twoP) ? 2 : 1;
+    if (cfg().fgFromMacro) {
+        if (rec.truth.empty()) rec.players = players;
+        if (players != rec.players) rec.broken = true;  // dual started / ended: can't follow that
+        if (!rec.broken && rec.truth.size() < 400000) {
+            fgcore::State st;
+            for (int i = 0; i < players; i++) st.p[i] = toP(pl, now[i]);
+            st.held = h0 ? 1 : 0;
+            rec.xs.push_back(now[0].x);
+            rec.truth.push_back(st);
+            if (rec.gathered < now[0].x + 120.f) {
+                // the level as it is when you get close (so moved things are where they'll be)
+                std::vector<Shape> got;
+                float from = std::max(rec.gathered, now[0].x - 80.f);
+                gatherShapes(pl, from, now[0].x + 200.f, got);
+                for (auto& sh : got)
+                    if (rec.ids.insert(sh.id).second) rec.shapes.push_back(sh);
+                rec.gathered = now[0].x + 200.f;
+            }
+        }
+        if (rec.macro && !rec.announced) {
+            rec.announced = true;
+            overlay::toast(("Frame Gaps: " + rec.source + " is playing a macro - recording it").c_str(), overlay::Good);
+        }
+    }
+
+    // the saved (macro-made) band covers what's on screen: no need to guess live here
+    bool covered = !lv.saved.empty() && now[0].x >= lv.savedStart - 5.f && now[0].x + lookUnits(pl, now[0].x) <= lv.savedEnd + 5.f;
+    if (covered) {
+        lv.everAnchored = true;
+        if (at.anchored) {
+            thinker().stop();
+            at.anchored = false;
+            at.snap = Snap{};
+            at.prevSnap = Snap{};
+            at.hist.clear();
+        }
+        at.prev[0] = now[0];
+        at.prev[1] = dual ? now[1] : Real{};
+        return;
+    }
+
+    // 3. keep the guess honest: start over when it really can't explain what happened
     char const* why = nullptr;
     if (!at.anchored) why = "start";
     else if (players != at.players || dual != at.dual) why = "dual changed";
@@ -1129,7 +1485,33 @@ void afterTick(PlayLayer* pl) {
     at.prev[1] = dual ? now[1] : Real{};
 }
 
+// a whole-level band finished being made: save it (and show it, if you're in that level)
+void takeMade() {
+    std::vector<HistTick> made;
+    std::string key, from;
+    if (!producer().take(made, key, from) || made.empty()) return;
+    if (key == lv.key && lv.pl) {
+        mergeSaved(std::move(made));
+        lv.savedFrom = from;
+        writeBand(lv.key, lv.saved, from);
+        overlay::toast("Frame Gaps for this level are ready! Turn the macro off and play.", overlay::Good);
+        return;
+    }
+    // made for a level you already left: save it for that one
+    std::vector<HistTick> old;
+    std::string oldFrom;
+    readBand(key, old, oldFrom);
+    float a = made.front().x, b = made.back().x;
+    std::vector<HistTick> keep;
+    for (auto& h : old)
+        if (h.x < a - 0.5f || h.x > b + 0.5f) keep.push_back(std::move(h));
+    for (auto& h : made) keep.push_back(std::move(h));
+    std::stable_sort(keep.begin(), keep.end(), [](HistTick const& x, HistTick const& y) { return x.x < y.x; });
+    writeBand(key, keep, from);
+}
+
 void frame(float) {
+    if (producer().state() == 2) takeMade();
     auto pl = GameManager::sharedState()->m_playLayer;
     if (!usable(pl)) {
         if (lv.squares && pl == lv.pl && lv.squares->getParent()) {
@@ -1165,15 +1547,35 @@ bool maskShapes(std::vector<float>& band, std::vector<float>& path, float& unitP
     // the band: old parts, then the current guess, then (while the new guess is still catching up) the old guess ahead
     std::vector<TickView> ticks;
     ticks.reserve(at.hist.size() + at.snap.ticks.size() + 64);
-    for (auto const& h : at.hist)
-        ticks.push_back({h.x, h.hw, {h.s[0].data(), h.s[1].data()}, {static_cast<int>(h.s[0].size()), static_cast<int>(h.s[1].size())}});
-    float lastX = ticks.empty() ? -1e30f : ticks.back().x;
-    if (at.snap.gen == at.gen) {
-        addSnapTicks(ticks, at.snap, -1e30f);
-        if (!ticks.empty()) lastX = ticks.back().x;
+    auto view = [](HistTick const& h) {
+        return TickView{h.x, h.hw, {h.s[0].data(), h.s[1].data()}, {static_cast<int>(h.s[0].size()), static_cast<int>(h.s[1].size())}};
+    };
+    // 1. the whole-level band made from a macro (if there is one)
+    bool haveSaved = !lv.saved.empty();
+    if (haveSaved) {
+        auto it = std::lower_bound(lv.saved.begin(), lv.saved.end(), vx0, [](HistTick const& h, float v) { return h.x < v; });
+        for (; it != lv.saved.end() && it->x <= vx1 + 20.f; ++it) ticks.push_back(view(*it));
     }
-    if (lastX < vx1 && !at.prevSnap.ticks.empty()) addSnapTicks(ticks, at.prevSnap, lastX + 0.01f);
+    // 2. the live guess, only where the saved band doesn't reach
+    auto outsideSaved = [&](float x) { return !haveSaved || x < lv.savedStart - 1.f || x > lv.savedEnd + 1.f; };
+    std::vector<TickView> live;
+    for (auto const& h : at.hist)
+        if (outsideSaved(h.x)) live.push_back(view(h));
+    float lastX = live.empty() ? -1e30f : live.back().x;
+    if (at.snap.gen == at.gen) {
+        addSnapTicks(live, at.snap, -1e30f);
+        if (!live.empty()) lastX = live.back().x;
+    }
+    if (lastX < vx1 && !at.prevSnap.ticks.empty()) addSnapTicks(live, at.prevSnap, lastX + 0.01f);
     else if (lastX >= vx1) at.prevSnap = Snap{};  // caught up: the old guess isn't needed anymore
+    if (haveSaved) {
+        std::vector<TickView> cut;
+        for (auto const& t : live)
+            if (outsideSaved(t.x)) cut.push_back(t);
+        live.swap(cut);
+    }
+    ticks.insert(ticks.end(), live.begin(), live.end());
+    std::stable_sort(ticks.begin(), ticks.end(), [](TickView const& a, TickView const& b) { return a.x < b.x; });
 
     for (size_t i = 0; i < ticks.size(); i++) {
         TickView const& a = ticks[i];
@@ -1309,6 +1711,38 @@ bool saveReport(std::string& where) {
     }
     where = util::pathStr(path);
     return true;
+}
+
+std::string macroStatus() {
+    if (!cfg().fgFromMacro) return "";
+    char b[220];
+    if (producer().state() == 1) {
+        std::snprintf(b, sizeof(b), "Making this level's frame gaps from the macro run: %d%%", static_cast<int>(producer().progress() * 100.f));
+        return b;
+    }
+    auto pl = GameManager::sharedState()->m_playLayer;
+    if (rec.macro && pl) return "Recording the macro that's playing (" + rec.source + ")";
+    if (!lv.saved.empty() && pl) {
+        if (lv.lenGuess > 1.f) {
+            int a = static_cast<int>(std::clamp(lv.savedStart / lv.lenGuess, 0.f, 1.f) * 100.f);
+            int e = static_cast<int>(std::clamp(lv.savedEnd / lv.lenGuess, 0.f, 1.f) * 100.f + 0.5f);
+            std::snprintf(b, sizeof(b), "This level's gaps are ready (%d%% - %d%%, made from %s)", a, e, lv.savedFrom.c_str());
+        } else {
+            std::snprintf(b, sizeof(b), "This level's gaps are ready (made from %s)", lv.savedFrom.c_str());
+        }
+        return b;
+    }
+    return "No macro run for this level yet";
+}
+
+bool hasSaved() { return !lv.saved.empty(); }
+
+void deleteSaved() {
+    if (lv.key.empty()) return;
+    std::error_code ec;
+    std::filesystem::remove(bandFile(lv.key), ec);
+    lv.saved.clear();
+    setSavedRange();
 }
 
 void forgetPhysics() {

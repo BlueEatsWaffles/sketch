@@ -555,7 +555,15 @@ uint64_t mix(uint64_t h, uint64_t v) {
 }
 }  // namespace
 
-void Sim::clear() { *this = Sim{}; }
+void Sim::clear() {
+    auto xs = m_xs;
+    auto truth = m_truth;
+    float tol = m_truthTol;
+    *this = Sim{};
+    m_xs = xs;
+    m_truth = truth;
+    m_truthTol = tol;
+}
 
 void Sim::start(World* w, Params const& prm, Settings const& s, State const& first, int players, float x, float dx) {
     start(w, prm, s, std::vector<State>{first}, players, x, dx);
@@ -728,11 +736,14 @@ int Sim::extend(int n) {
         for (int s = 0; s < 2; s++) hwMax = std::max(hwMax, m_prm.halfW(m, s));
     for (; done < n; done++) {
         Layer& cur = m_layers.back();
-        if (cur.st.empty()) {
+        int tNext = m_base + static_cast<int>(m_layers.size());  // the tick being made
+        bool haveTruth = m_truth && tNext < static_cast<int>(m_truth->size());
+        if (cur.st.empty() && !haveTruth) {
             m_ended = true;
             break;
         }
         float x0 = cur.x, x1 = cur.x + m_dx;
+        if (m_xs && tNext < static_cast<int>(m_xs->size())) x1 = (*m_xs)[static_cast<size_t>(tNext)];
         prepareShapes(x1 - hwMax - 40.f, x1 + hwMax + 200.f);
         // shapes near x1 (and speed portals passed)
         while (m_next < m_shapes.size() && m_shapes[m_next].x0 <= x1 + hwMax + 2.f) m_active.push_back(&m_shapes[m_next++]);
@@ -802,6 +813,36 @@ int Sim::extend(int n) {
             }
         }
         m_dx = newDx;
+        if (haveTruth) {
+            State const& tr = (*m_truth)[static_cast<size_t>(tNext)];
+            // the level's floor / ceiling here are known from the real run: they're the same for everyone
+            for (auto& st : nx.st)
+                for (int pl = 0; pl < m_players; pl++) {
+                    st.p[pl].floor = tr.p[pl].floor;
+                    st.p[pl].ceil = tr.p[pl].ceil;
+                }
+            // is the real state among the guesses? if not, add it
+            bool found = false;
+            for (auto const& st : nx.st) {
+                bool all = true;
+                for (int pl = 0; pl < m_players && all; pl++) {
+                    P const& a = st.p[pl];
+                    P const& b = tr.p[pl];
+                    if (a.mode != b.mode || (a.flags & (F_UPSIDE | F_MINI)) != (b.flags & (F_UPSIDE | F_MINI)) ||
+                        std::fabs(a.y - b.y) > m_truthTol)
+                        all = false;
+                }
+                if (all) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                int32_t idx = -1;
+                insert(nx, tr, idx);
+                m_injected++;
+            }
+        }
         if (nx.st.empty()) {
             m_ended = true;
             done++;

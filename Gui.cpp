@@ -1915,6 +1915,27 @@ void tabPractice() {
         ui::toggle("Show my path (blue)", &c.fgPath);
         ui::toggle("Show my hitbox as a blue square", &c.fgSquares, "Off = your normal icon shows instead.");
         ui::keybind("Frame Gaps on/off key", &c.frameGapsKey);
+        ui::toggle("Make them from macros", &c.fgFromMacro,
+                   "When a macro plays (sketch's bot or any other mod menu's bot), its run is recorded and the whole "
+                   "level's frame gaps are made from it in the background. Then turn the macro off and play: the "
+                   "band is already there for the whole level, and it follows the real game exactly where the macro went.");
+        if (c.fgFromMacro) {
+            std::string ms = framegaps::macroStatus();
+            if (!ms.empty()) ui::status(framegaps::hasSaved() ? 2 : 1, ms.c_str(), "");
+            if (framegaps::hasSaved()) {
+                static double fgDelArmed = -100.0;
+                bool sure = ImGui::GetTime() - fgDelArmed < 3.0;
+                if (ui::button(sure ? "Click again to delete them##fgdel" : "Delete this level's made gaps##fgdel", v2(-1.f, 0))) {
+                    if (sure) {
+                        framegaps::deleteSaved();
+                        fgDelArmed = -100.0;
+                        overlay::toast("Deleted. Play a macro again to make new ones.", overlay::Good);
+                    } else {
+                        fgDelArmed = ImGui::GetTime();
+                    }
+                }
+            }
+        }
         std::string st = framegaps::status();
         ui::status(framegaps::platformerLevel() ? 1 : 2, st.c_str(), "");
         if (ui::button("Save a Frame Gaps report##fgrep", v2(-1.f, 0))) {
@@ -2077,6 +2098,7 @@ Findable const kFind[] = {
     {"Practice coach: hardest part, attempts, time played", kTabPractice}, {"Daily practice streak", kTabPractice},
     {"Photo mode: freeze, zoom, save a big picture", 7}, {"Beat drawing: lines dance to the music", 3},
     {"Frame Gaps: see how much room you have (green band, frame perfect parts)", kTabPractice},
+    {"Frame Gaps from a macro: make a whole level's gaps from a macro run", kTabPractice},
 };
 
 // true = results are showing (the tab itself is hidden until you pick one or clear the box)

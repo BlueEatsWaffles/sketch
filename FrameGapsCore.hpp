@@ -154,6 +154,14 @@ public:
     void start(World* w, Params const& prm, Settings const& s, std::vector<State> const& firsts, int players, float x, float dx);
     // the states at this tick that can still get through (false if that tick isn't kept anymore)
     bool aliveAt(int tick, std::vector<State>& out) const;
+    // Follow a real run (a macro): xs[t] = x at tick t, truth[t] = the real state then. Whenever the
+    // real state isn't among the guessed ones it's added, so the guess can never lose the real path.
+    // (The vectors must stay alive while the Sim uses them.)
+    void follow(std::vector<float> const* xs, std::vector<State> const* truth, float tol) {
+        m_xs = xs;
+        m_truth = truth;
+        m_truthTol = tol;
+    }
     void clear();
     bool running() const { return m_world != nullptr; }
     // add up to n more ticks (returns how many it added; 0 = nothing alive anymore / stopped)
@@ -221,6 +229,11 @@ private:
     std::vector<BandTick> m_band;  // ticks m_bandFirst ..
     int m_bandFirst = 0;
     int m_doneUpTo = -1;  // newest tick at the last finish()
+    std::vector<float> const* m_xs = nullptr;
+    std::vector<State> const* m_truth = nullptr;
+    float m_truthTol = 2.5f;
+public:
+    int m_injected = 0;  // how often the real run had to be added (= how often the physics copy was off)
 };
 
 }  // namespace fgcore

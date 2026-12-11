@@ -106,6 +106,7 @@ class $modify(SKPlayLayer, PlayLayer) {
         vision::onWin();
         bot::onComplete();
         render::onLevelComplete();
+        framegaps::onLevelComplete(this);
     }
 
     void onQuit() {
